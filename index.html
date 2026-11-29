@@ -1108,7 +1108,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Dalle catene di opzioni (Yahoo) si ricavano i livelli dove si concentrano le posizioni: <b>Max Pain</b> (strike dove chi ha venduto opzioni paga di meno alla scadenza), <b>muro di call</b> e <b>muro di put</b> (strike con più open interest sopra e sotto il prezzo), <b>gamma exposure</b> stimata e <b>movimento atteso</b> (prezzo dello straddle). Solo titoli con opzioni quotate, in pratica USA. I dati sono ritardati e l'open interest si aggiorna una volta al giorno. La gamma exposure è un modello: assume che gli intermediari siano lunghi call e corti put, quindi è una stima, non un dato certo.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
             <label style="font-size:11px;color:var(--dim);">Scadenze da caricare:
-              <select id="optN"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option></select>
+              <select id="optN"><option value="2">2</option><option value="4">4</option><option value="6" selected>6</option><option value="8">8</option></select> <span style="font-size:10px;">(include sempre la prossima mensile)</span>
             </label>
             <button class="btn primary" onclick="loadOptions()">📊 CARICA OPZIONI</button>
             <label style="font-size:11px;color:var(--dim);">Vista:
@@ -1201,6 +1201,19 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
                 <option value="1000">1.000</option>
                 <option value="2000" selected>2.000</option>
                 <option value="5000">5.000</option>
+              </select>
+            </label>
+            <label style="font-size:11px;color:var(--dim);" data-owner-only>Modello:
+              <select id="mcModel" onchange="mcModelChanged()">
+                <option value="fhs" selected>Volatilità a ondate, senza deriva (consigliato)</option>
+                <option value="boot">Bootstrap storico (classico)</option>
+              </select>
+            </label>
+            <label style="font-size:11px;color:var(--dim);" data-owner-only id="mcDriftWrap">Deriva annua:
+              <select id="mcDrift">
+                <option value="0" selected>nessuna (0%)</option>
+                <option value="0.07">moderata (+7%)</option>
+                <option value="hist">storica del titolo</option>
               </select>
             </label>
             <button class="btn primary" onclick="runMonteCarlo()">🎲 SIMULA</button>
@@ -2883,6 +2896,10 @@ async function rpMC(){
   try{ await runMonteCarlo(); }catch(e){}
   const m=LAST_MC_RESULT; if(!m) return {nd:true,val:"simulazione non riuscita"};
   const pg=100-m.probLoss;
+  if(m.model==="fhs") return {val:`prob. di guadagno a ${m.horizon} gg ${_fx(pg,0)}% · rendimento medio ${_sg(m.meanReturn)}% · VaR 95% ${_fx(m.var95,1)}% · drawdown medio atteso ${_fx(m.avgMaxDD,1)}% (${m.driftLabel}, volatilità GJR a ondate)`,
+    why:"con questo modello la probabilità di guadagno resta vicina al 50% per costruzione (non c'è deriva): non è un segnale. Contano il VaR e il drawdown come misura del rischio",
+    refL:"informativo: conta solo una probabilità di guadagno ≤ 45% (❌ Long, ✅ Short)", refS:"probabilità di guadagno ≤ 45% ✅; sopra ➖",
+    L:pg<=45?-1:0, S:pg<=45?1:0};
   return {val:`prob. di guadagno a ${m.horizon} gg ${_fx(pg,0)}% · rendimento medio ${_sg(m.meanReturn)}% · VaR 95% ${_fx(m.var95,1)}%`,
     why:pg>=55?"probabilità alta ma gonfiata dalla deriva storica del titolo (il bootstrap ripete i rendimenti passati): non entra nel conteggio. Conta il VaR come misura di rischio":(pg<=45?"probabilità bassa nonostante la deriva storica favorevole: segnale di debolezza":null),
     refL:"informativo: conta solo una probabilità di guadagno ≤ 45% (❌ Long, ✅ Short). Una probabilità alta è gonfiata dalla deriva storica", refS:"probabilità di guadagno ≤ 45% ✅; sopra ➖",
@@ -8743,6 +8760,7 @@ window.zsShow=function(){
 // ── OPZIONI: livelli da call e put (Max Pain, muri, gamma exposure, movimento atteso) ──
 window._opt=null;
 function optGamma(S,K,T,iv){ if(!(S>0&&K>0&&T>0&&iv>0)) return 0; const sd=iv*Math.sqrt(T); const d1=(Math.log(S/K)+0.5*iv*iv*T)/sd; return Math.exp(-0.5*d1*d1)/Math.sqrt(2*Math.PI)/(S*sd); }
+function optIsMonthly(sec){ const d=new Date(sec*1000); return d.getUTCDay()===5&&d.getUTCDate()>=15&&d.getUTCDate()<=21; }
 function optFmtDate(sec){ return new Date(sec*1000).toLocaleDateString("it-IT",{day:"2-digit",month:"short",year:"2-digit"}); }
 window.loadOptions=async function(){
   if(!STOCK){ el("optStatus").textContent="Analizza prima un titolo."; return; }
@@ -8754,7 +8772,7 @@ window.loadOptions=async function(){
     if(!res.ok||j.error||!j.expirations||!j.expirations.length) throw new Error(j.error||("status "+res.status));
     window._opt={ticker:tk,data:j,at:Date.now()};
     const sel=el("optScope"); const nowS=Date.now()/1000;
-    sel.innerHTML=`<option value="all">Tutte le scadenze caricate</option>`+j.expirations.map((e,i)=>`<option value="${i}">${optFmtDate(e.date)} (${Math.max(0,Math.round((e.date-nowS)/86400))} gg)</option>`).join("");
+    sel.innerHTML=`<option value="all">Tutte le scadenze caricate</option>`+j.expirations.map((e,i)=>`<option value="${i}">${optFmtDate(e.date)} (${Math.max(0,Math.round((e.date-nowS)/86400))} gg${optIsMonthly(e.date)?", mensile":""})</option>`).join("");
     el("optLinesBtn").style.display="inline-block";
     el("optStatus").textContent="";
     renderOptions();
@@ -8830,7 +8848,7 @@ window.renderOptions=function(){
   const nowS=Date.now()/1000; const d=window._opt.data;
   let h=`<tr style="color:var(--dim);text-align:right;"><th style="text-align:left;padding:4px 8px;">Scadenza</th><th>Giorni</th><th>Max Pain</th><th>Muro call</th><th>Muro put</th><th>P/C (OI)</th><th>Open interest totale</th></tr>`;
   d.expirations.forEach((e,i)=>{ const sub=optAnalyze(String(i)); const days=Math.max(0,Math.round((e.date-nowS)/86400));
-    h+=`<tr style="text-align:right;border-top:1px solid var(--line);"><td style="text-align:left;padding:4px 8px;">${optFmtDate(e.date)}</td><td>${days}</td><td>${sub.mp??"—"}</td><td>${sub.cw?sub.cw.k:"—"}</td><td>${sub.pw?sub.pw.k:"—"}</td><td>${sub.callOI?(sub.putOI/sub.callOI).toFixed(2):"—"}</td><td>${(sub.callOI+sub.putOI).toLocaleString("it-IT")}</td></tr>`; });
+    h+=`<tr style="text-align:right;border-top:1px solid var(--line);"><td style="text-align:left;padding:4px 8px;">${optFmtDate(e.date)}${optIsMonthly(e.date)?" · mensile":""}</td><td>${days}</td><td>${sub.mp??"—"}</td><td>${sub.cw?sub.cw.k:"—"}</td><td>${sub.pw?sub.pw.k:"—"}</td><td>${sub.callOI?(sub.putOI/sub.callOI).toFixed(2):"—"}</td><td>${(sub.callOI+sub.putOI).toLocaleString("it-IT")}</td></tr>`; });
   el("optTable").innerHTML=h;
   if(window._optLinesOn) optDrawLines();
 };
@@ -9177,6 +9195,7 @@ function percentile(sortedArr,p){
   return sortedArr[lo]+(sortedArr[hi]-sortedArr[lo])*(idx-lo);
 }
 
+window.mcModelChanged=function(){ try{ el("mcDriftWrap").style.opacity=el("mcModel").value==="fhs"?"1":"0.35"; }catch(e){} };
 window.runMonteCarlo=function(){
   if(!STOCK){ el("mcStatus").textContent="Analizza prima un titolo"; return Promise.resolve(); }
   const horizon=parseInt(el("mcHorizon").value);
@@ -9195,6 +9214,29 @@ window.runMonteCarlo=function(){
     // assumere una normale teorica.
     const n=dailyReturns.length;
     const paths=[]; // ogni path è un array di valori % cumulati (100 = partenza)
+    // Modello (solo per il tuo account): "fhs" = simulazione storica filtrata con volatilità GJR-GARCH
+    // (periodi calmi e agitati realistici) e deriva scelta; "boot" = bootstrap classico.
+    let modelUsed="boot", driftLabel="deriva storica del titolo", fhsNote="";
+    const g=(isOwner() && el("mcModel") && el("mcModel").value==="fhs") ? getGJR() : null;
+    if(isOwner() && el("mcModel") && el("mcModel").value==="fhs" && !g){ fhsNote=" (storico troppo corto per il modello a ondate: uso il bootstrap classico)"; }
+    if(g){
+      modelUsed="fhs";
+      const dsel=el("mcDrift").value; let mu=0;
+      if(dsel==="0.07"){ mu=Math.log(1.07)/252; driftLabel="deriva moderata +7% annuo"; }
+      else if(dsel==="hist"){ const c=STOCK.closes; mu=Math.log(c[c.length-1]/c[0])/(c.length-1); driftLabel="deriva storica del titolo"; }
+      else { driftLabel="nessuna deriva"; }
+      const z=g.stdResid, nz=z.length;
+      for(let s=0;s<nSims;s++){
+        let s2=g.s2Next, val=100; const path=[val];
+        for(let d=0;d<horizon;d++){
+          const xx=Math.sqrt(s2)*z[Math.floor(Math.random()*nz)];
+          val*=Math.exp(xx+mu);
+          s2=g.omega+(g.alpha+(xx<0?g.gamma:0))*xx*xx+g.beta*s2;
+          path.push(val);
+        }
+        paths.push(path);
+      }
+    } else {
     for(let s=0;s<nSims;s++){
       let val=100;
       const path=[val];
@@ -9204,6 +9246,7 @@ window.runMonteCarlo=function(){
         path.push(val);
       }
       paths.push(path);
+    }
     }
 
     // Percentili giorno per giorno (fan chart)
@@ -9242,12 +9285,12 @@ window.runMonteCarlo=function(){
       hitDownProb[t]=paths.filter(p=>p.some(v=>v<=100*(1-t/100))).length/nSims*100;
     });
 
-    LAST_MC_RESULT={ horizon, nSims, meanReturn, probLoss, var95, cvar95, avgMaxDD, hitUpProb, hitDownProb,
+    LAST_MC_RESULT={ model:modelUsed, driftLabel, horizon, nSims, meanReturn, probLoss, var95, cvar95, avgMaxDD, hitUpProb, hitDownProb,
       pessimistic:p05[p05.length-1]-100, median:p50[p50.length-1]-100, optimistic:p95[p95.length-1]-100,
       p05,p25,p50,p75,p95 }; // array completi, servono per ricostruire il grafico nel PDF
 
     renderMonteCarloResults(p05,p25,p50,p75,p95,horizon);
-    el("mcStatus").textContent=`✅ ${nSims.toLocaleString("it-IT")} simulazioni completate su orizzonte di ${horizon} giorni`;
+    el("mcStatus").textContent=`✅ ${nSims.toLocaleString("it-IT")} simulazioni completate su orizzonte di ${horizon} giorni`+(modelUsed==="fhs"?` · modello: volatilità GJR-GARCH a ondate, ${driftLabel}`:` · modello: bootstrap classico (include la deriva storica)`)+fhsNote;
     el("mcResultsWrap").style.display="block";
     resolve();
   }, 30);
