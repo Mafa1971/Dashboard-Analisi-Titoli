@@ -126,6 +126,46 @@ exports.handler = async function (event) {
     }
   }
 
+  // type=options: catena delle opzioni (call/put) per le prime scadenze. Serve a ricavare
+  // livelli (Max Pain, muri di call/put, gamma exposure stimata) nel frontend.
+  // Solo titoli con opzioni quotate (in pratica USA). Parametro facoltativo n = numero di
+  // scadenze (default 4, massimo 6). Restituisce solo i campi che servono, per tenere
+  // leggera la risposta.
+  if (type === "options") {
+    const nExp = Math.max(1, Math.min(6, parseInt((event.queryStringParameters || {}).n) || 4));
+    const slim = c => ({ k: c.strike, oi: c.openInterest || 0, v: c.volume || 0, iv: c.impliedVolatility || 0, l: c.lastPrice || 0, b: c.bid || 0, a: c.ask || 0 });
+    const getChain = async (date) => {
+      const res = await fetchYahooAuth(auth =>
+        `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(ticker)}?crumb=${encodeURIComponent(auth.crumb)}` + (date ? `&date=${date}` : "")
+      );
+      if (!res.ok) throw new Error(`Yahoo options ha risposto con status ${res.status}`);
+      const j = await res.json();
+      const r = j && j.optionChain && j.optionChain.result && j.optionChain.result[0];
+      if (!r) throw new Error("nessuna catena di opzioni per questo titolo");
+      return r;
+    };
+    try {
+      const first = await getChain(null);
+      const dates = (first.expirationDates || []).slice(0, nExp);
+      if (!dates.length) {
+        return { statusCode: 404, headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ error: "nessuna scadenza di opzioni disponibile", us: false }) };
+      }
+      const chains = await Promise.all(dates.map((d, i) => i === 0 && first.options && first.options[0] && first.options[0].expirationDate === d ? first : getChain(d)));
+      const expirations = chains.map((r, i) => {
+        const o = (r.options && r.options[0]) || {};
+        return { date: o.expirationDate || dates[i], calls: (o.calls || []).map(slim), puts: (o.puts || []).map(slim) };
+      });
+      const q = first.quote || {};
+      return {
+        statusCode: 200,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=300" },
+        body: JSON.stringify({ ticker, price: q.regularMarketPrice || null, time: q.regularMarketTime || null, allExpirations: first.expirationDates || [], expirations })
+      };
+    } catch (err) {
+      return { statusCode: 500, headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ error: err.message }) };
+    }
+  }
+
   // type=fundamentals: bilanci annuali (conto economico, stato patrimoniale,
   // flussi di cassa) via l'endpoint "fundamentals-timeseries" — lo stesso
   // che alimenta oggi la pagina Financials di finance.yahoo.com, con una
