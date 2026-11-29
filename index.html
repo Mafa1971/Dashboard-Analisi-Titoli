@@ -8778,15 +8778,18 @@ function optAnalyze(scope){
   // Max Pain
   let mp=null,mpVal=Infinity; rows.forEach(r=>{ const P=r.k; let tot=0; rows.forEach(q=>{ tot+=q.c*Math.max(P-q.k,0)+q.p*Math.max(q.k-P,0); }); if(tot<mpVal){ mpVal=tot; mp=P; } });
   // muri
-  const above=rows.filter(r=>r.k>=S), below=rows.filter(r=>r.k<=S);
-  const cw=above.length?above.reduce((a,b)=>b.c>a.c?b:a):null, pw=below.length?below.reduce((a,b)=>b.p>a.p?b:a):null;
+  // i muri si cercano entro ±20% dal prezzo: le put molto lontane (es. -50%) sono coperture di coda, non supporti
+  const above=rows.filter(r=>r.k>=S&&r.k<=S*1.2), below=rows.filter(r=>r.k<=S&&r.k>=S*0.8);
+  const best=(arr,f)=>arr.length?arr.reduce((a,b)=>b[f]>a[f]?b:a):null;
+  const cw=best(above,"c"), pw=best(below,"p");
+  const cwFar=best(rows.filter(r=>r.k>S*1.2),"c"), pwFar=best(rows.filter(r=>r.k<S*0.8),"p");
   // gamma flip: dove la GEX cumulata (dal basso) cambia segno, strike più vicino al prezzo
   let cum=0,flip=null,prev=null; rows.forEach(r=>{ const before=cum; cum+=r.gex; if(prev!==null&&((before<0&&cum>=0)||(before>0&&cum<=0))){ if(flip===null||Math.abs(r.k-S)<Math.abs(flip-S)) flip=r.k; } prev=cum; });
   const netGex=rows.reduce((a,r)=>a+r.gex,0);
   // movimento atteso dalla prima scadenza con almeno 1 giorno
   let em=null; const near=d.expirations.find(e=>e.date-nowS>=86400)||d.expirations[0];
-  if(near){ const nk=(arr)=>arr.reduce((a,b)=>Math.abs(b.k-S)<Math.abs(a.k-S)?b:a); const c=nk(near.calls),p=nk(near.puts); const mid=x=>(x.b>0&&x.a>0)?(x.b+x.a)/2:x.l; const st=mid(c)+mid(p); if(st>0) em={date:near.date,straddle:st,pct:st/S*100,iv:((c.iv>0.02?c.iv:0)+(p.iv>0.02?p.iv:0))/((c.iv>0.02?1:0)+(p.iv>0.02?1:0)||1)}; }
-  return {S,rows,callOI,putOI,callV,putV,mp,cw,pw,flip,netGex,em,exps};
+  if(near){ const nk=(arr)=>arr.reduce((a,b)=>Math.abs(b.k-S)<Math.abs(a.k-S)?b:a); const c=nk(near.calls),p=nk(near.puts); const mid=x=>(x.b>0&&x.a>0)?(x.b+x.a)/2:x.l; const st=mid(c)+mid(p); if(st>0){ const ivs=[c.iv,p.iv].filter(x=>x>0.02); const iv=ivs.length?ivs.reduce((x,y)=>x+y,0)/ivs.length:0; const Tn=Math.max((near.date-nowS)/(365*86400),1/365); em={date:near.date,straddle:st,pct:st/S*100,iv,ivPct:iv?iv*Math.sqrt(Tn)*100:null,noQuote:!(c.b>0&&c.a>0&&p.b>0&&p.a>0)}; } }
+  return {S,rows,callOI,putOI,callV,putV,mp,cw,pw,cwFar,pwFar,flip,netGex,em,exps};
 }
 window.renderOptions=function(){
   if(!window._opt) return; const a=optAnalyze(el("optScope").value); window._optA=a; const S=a.S;
@@ -8802,10 +8805,13 @@ window.renderOptions=function(){
     card("Gamma flip (stima)", a.flip!=null?a.flip+pctTo(a.flip):"nessuno nel range","#c77dff")+
     card("Put/Call (open interest)", pc!=null?pc.toFixed(2):"n.d.", pc!=null&&pc>1.2?"#00d4b8":(pc!=null&&pc<0.6?"#ff6b6b":"var(--txt)"))+
     card("Put/Call (volume di oggi)", pcv!=null?pcv.toFixed(2):"n.d.")+
-    (a.em?card("Movimento atteso fino al "+optFmtDate(a.em.date), "±"+a.em.pct.toFixed(1)+"% ("+(S-a.em.straddle).toFixed(2)+" – "+(S+a.em.straddle).toFixed(2)+")"):"");
+    (a.em?card("Movimento atteso fino al "+optFmtDate(a.em.date)+(a.em.ivPct?" · da volatilità implicita ±"+a.em.ivPct.toFixed(1)+"%":"")+(a.em.noQuote?" · ⚠ prezzi non aggiornati":""), "±"+a.em.pct.toFixed(1)+"% ("+(S-a.em.straddle).toFixed(2)+" – "+(S+a.em.straddle).toFixed(2)+")", a.em.noQuote?"#ffd23f":"var(--txt)"):"");
   // lettura in parole
   const L=[];
   if(a.cw&&a.pw) L.push(`Il prezzo (${S.toFixed(2)}) sta tra il muro di put a <b>${a.pw.k}</b> e il muro di call a <b>${a.cw.k}</b>: sono i livelli dove si concentrano più contratti, e spesso fanno da supporto e resistenza fino alla scadenza.`);
+  if(a.pwFar&&(!a.pw||a.pwFar.p>a.pw.p)) L.push(`<span style="opacity:.85;">Ignoro il muro di put a ${a.pwFar.k} (${((a.pwFar.k/S-1)*100).toFixed(0)}%, OI ${a.pwFar.p.toLocaleString("it-IT")}): troppo lontano dal prezzo, di solito è una copertura di coda e non un supporto.</span>`);
+  if(a.cwFar&&(!a.cw||a.cwFar.c>a.cw.c)) L.push(`<span style="opacity:.85;">Ignoro il muro di call a ${a.cwFar.k} (+${((a.cwFar.k/S-1)*100).toFixed(0)}%, OI ${a.cwFar.c.toLocaleString("it-IT")}): troppo lontano dal prezzo.</span>`);
+  if(a.em&&a.em.noQuote) L.push(`<span style="color:#ffd23f;">⚠ Per il movimento atteso mancano bid/ask aggiornati (mercato chiuso o dati ritardati): il prezzo dello straddle usa l'ultimo scambio e può essere gonfiato. Più affidabile la stima dalla volatilità implicita, o rileggi a mercato aperto.</span>`);
   if(a.mp!=null) L.push(`Il Max Pain è a <b>${a.mp}</b>: a ridosso della scadenza il prezzo tende a gravitare verso quel livello, ma l'effetto è debole e vale soprattutto negli ultimi giorni.`);
   L.push(a.netGex>=0?`La gamma netta stimata è <b>positiva</b>: in teoria gli intermediari coprono comprando sui cali e vendendo sui rialzi, quindi i movimenti tendono a smorzarsi.`:`La gamma netta stimata è <b>negativa</b>: in teoria le coperture amplificano i movimenti, quindi sono più probabili strappi.`);
   if(a.flip!=null) L.push(`Il gamma flip è vicino a <b>${a.flip}</b>: da un lato e dall'altro di quel livello il regime di gamma cambia.`);
