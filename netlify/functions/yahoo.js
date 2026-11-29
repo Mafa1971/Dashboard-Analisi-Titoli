@@ -132,7 +132,7 @@ exports.handler = async function (event) {
   // scadenze (default 4, massimo 6). Restituisce solo i campi che servono, per tenere
   // leggera la risposta.
   if (type === "options") {
-    const nExp = Math.max(1, Math.min(6, parseInt((event.queryStringParameters || {}).n) || 4));
+    const nExp = Math.max(1, Math.min(8, parseInt((event.queryStringParameters || {}).n) || 4));
     const slim = c => ({ k: c.strike, oi: c.openInterest || 0, v: c.volume || 0, iv: c.impliedVolatility || 0, l: c.lastPrice || 0, b: c.bid || 0, a: c.ask || 0 });
     const getChain = async (date) => {
       const res = await fetchYahooAuth(auth =>
@@ -146,7 +146,15 @@ exports.handler = async function (event) {
     };
     try {
       const first = await getChain(null);
-      const dates = (first.expirationDates || []).slice(0, nExp);
+      const allDates = first.expirationDates || [];
+      // la scadenza mensile standard cade il terzo venerdì del mese: lì c'è la maggior parte dell'open interest,
+      // quindi la includiamo sempre (al posto dell'ultima settimanale se serve per restare nel numero richiesto)
+      const isMonthly = t => { const d = new Date(t * 1000); return d.getUTCDay() === 5 && d.getUTCDate() >= 15 && d.getUTCDate() <= 21; };
+      let dates = allDates.slice(0, nExp);
+      if (!dates.some(isMonthly)) {
+        const m = allDates.find(t => isMonthly(t) && !dates.includes(t));
+        if (m) dates = (nExp > 1 ? dates.slice(0, nExp - 1) : []).concat(m).sort((a, b) => a - b);
+      }
       if (!dates.length) {
         return { statusCode: 404, headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ error: "nessuna scadenza di opzioni disponibile", us: false }) };
       }
