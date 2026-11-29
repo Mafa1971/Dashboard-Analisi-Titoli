@@ -1187,6 +1187,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           <div class="panel-title">🎲 SIMULAZIONE MONTE CARLO</div>
           <div style="font-size:11px;color:var(--dim);margin-bottom:14px;line-height:1.6;">
             Simulo migliaia di possibili percorsi futuri ripescando casualmente (bootstrap) dai rendimenti giornalieri storici del titolo. Non è una previsione — è una mappa di scenari plausibili <strong style="color:var(--txt);">se</strong> il titolo continua a comportarsi statisticamente come in passato (stessa volatilità, stessa distribuzione di rendimenti).
+            <span data-owner-only><br>Con il modello <b>"volatilità a ondate"</b> la volatilità segue il GJR-GARCH (periodi calmi e agitati) e la deriva la scegli tu: nessuna, +7%, storica o il ritmo dell'anno in corso. <b>"Fino a fine anno"</b> parte dalla variazione da inizio anno e dice con quale probabilità il titolo torna o resta sopra quel livello. La <b>stagionalità</b> funziona su orizzonti brevi (fine anno, 3 mesi): su 1 anno si annulla.</span>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
             <label style="font-size:11px;color:var(--dim);">Orizzonte:
@@ -9390,8 +9391,8 @@ function mcRenderExtras(x){
     else t+=`Per restare sopra ${base.toFixed(2)} a fine anno il prezzo può perdere al massimo ${Math.abs(need).toFixed(1)}%${kSig!=null?` (circa ${kSig.toFixed(1)} volte la variazione tipica attesa, ±${(sdF*100).toFixed(1)}%)`:""}. `;
     t+=`Con il modello scelto (${LAST_MC_RESULT.driftLabel}) la probabilità di chiudere l'anno sopra quel livello è <b>${ea.toFixed(0)}%</b>${tc!=null?` e di toccarlo almeno una volta <b>${tc.toFixed(0)}%</b>`:""}. `;
     const q=cur.fin; t+=`Intervallo probabile del prezzo a fine anno (dal 5° al 95° percentile): <b>${(last*q[Math.floor(q.length*0.05)]/100).toFixed(2)} – ${(last*q[Math.floor(q.length*0.95)]/100).toFixed(2)}</b> (mediana ${(last*cur.med/100+last).toFixed(2)}). `;
-    if(x.basePaths&&x.seasInfo){ const eb=endAbove(x.basePaths), dlt=ea-eb, si=x.seasInfo; const verso=(ea<2&&eb<2)?"troppo piccola per cambiare il quadro: il livello resta fuori portata nel tempo rimasto":(Math.abs(dlt)<3?"praticamente neutra":(dlt>0?"spinge verso l'alto":"spinge verso il basso"));
-      t+=`La stagionalità degli ultimi ${si.n} anni (effetto medio ${f1(si.meanExcess*100)} su questo periodo, positiva in ${si.posYears} anni su ${si.n}) è <b>${verso}</b>: la probabilità passa dal ${eb.toFixed(0)}% al <b>${ea.toFixed(0)}%</b>. ${si.n<8?"⚠ Con così pochi anni è in gran parte rumore.":""}`; }
+    if(x.basePaths&&x.seasInfo){ const eb=endAbove(x.basePaths), dlt=ea-eb, si=x.seasInfo; const verso=(ea<2&&eb<2)?"è troppo piccola per cambiare il quadro: il livello resta fuori portata nel tempo rimasto":(Math.abs(dlt)<3?"è praticamente neutra":(dlt>0?"spinge verso l'alto":"spinge verso il basso"));
+      t+=`La stagionalità degli ultimi ${si.n} anni (effetto medio ${f1(si.meanExcess*100)} su questo periodo, positiva in ${si.posYears} anni su ${si.n}) <b>${verso}</b>: la probabilità passa dal ${eb.toFixed(0)}% al <b>${ea.toFixed(0)}%</b>. ${si.n<8?"⚠ Con così pochi anni è in gran parte rumore.":""}`; }
     else t+=`Per includere la stagionalità scegli "ultimi 5 anni" o "ultimi 10 anni" nel selettore.`;
     summary=`<div style="margin-bottom:10px;padding:10px 12px;border-left:3px solid var(--gold);background:rgba(255,210,63,0.07);font-size:12px;color:var(--txt);line-height:1.7;">${t}</div>`;
   }
@@ -9399,6 +9400,7 @@ function mcRenderExtras(x){
     cards+=card(`Stagionalità: effetto medio nella stessa finestra negli ultimi ${si.n} anni (al netto del trend) · anni positivi ${si.posYears}/${si.n}`,f1(si.meanExcess*100*1),si.meanExcess>=0?"#00d4b8":"#ff6b6b");
     cards+=card(`Senza stagionalità: probabilità di guadagno · mediana`,(b.gain).toFixed(0)+"% · "+f1(b.med));
     cards+=card(`Con stagionalità: probabilità di guadagno · mediana`,(cur.gain).toFixed(0)+"% · "+f1(cur.med),"#ffd23f");
+    if(x.horizon>=200) note.push(`<span style="color:#ffd23f;">⚠ Su un orizzonte di circa 1 anno la stagionalità si annulla per costruzione: la finestra copre tutto il calendario e gli effetti dei vari mesi si compensano (qui ${f1(si.meanExcess*100)}). Per vederne l'effetto scegli <b>"Fino a fine anno"</b> o <b>3 mesi</b>.</span>`);
     note.push(`La stagionalità sposta la deriva giornaliera della simulazione di ${(si.muPerSession*100).toFixed(3)}% (effetto medio sulla finestra: ${f1(si.meanExcess*100)}) calcolata su ${si.n} ${si.n===1?"anno":"anni"}. ${si.n<8?"<span style=\"color:#ffd23f;\">⚠ Campione piccolo: con meno di 8 anni l'effetto è in gran parte rumore e può spostare la probabilità di molti punti senza una ragione reale. Confronta sempre con la riga \"senza stagionalità\".</span>":"Con questo numero di anni è un'indicazione, non una certezza."}`);
   }
   if(x.seasNote) note.push(x.seasNote);
