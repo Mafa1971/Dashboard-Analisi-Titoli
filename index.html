@@ -1214,6 +1214,15 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
                 <option value="0" selected>nessuna (0%)</option>
                 <option value="0.07">moderata (+7%)</option>
                 <option value="hist">storica del titolo</option>
+                <option value="ytd">ritmo dell'anno in corso</option>
+              </select>
+            </label>
+            <label style="font-size:11px;color:var(--dim);" data-owner-only id="mcSeasonWrap">Stagionalità:
+              <select id="mcSeason">
+                <option value="0" selected>nessuna</option>
+                <option value="3">ultimi 3 anni (campione piccolo)</option>
+                <option value="5">ultimi 5 anni</option>
+                <option value="10">ultimi 10 anni</option>
               </select>
             </label>
             <button class="btn primary" onclick="runMonteCarlo()">🎲 SIMULA</button>
@@ -1227,6 +1236,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <div style="height:340px;"><canvas id="mcChart"></canvas></div>
           </div>
           <div class="cards" id="mcCardsWrap" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));"></div>
+          <div id="mcExtra" style="font-size:11px;color:var(--dim);margin:10px 0;line-height:1.6;"></div>
           <div class="panel">
             <div class="panel-title">🎯 PROBABILITÀ DI SOGLIE</div>
             <div id="mcThresholdWrap" style="overflow-x:auto;"></div>
@@ -1378,7 +1388,7 @@ let CURRENT_USER_EMAIL = null;
 function isOwner(){ return (CURRENT_USER_EMAIL||"").toLowerCase()===OWNER_EMAIL; }
 function applyOwnerFlag(session){
   CURRENT_USER_EMAIL = session?.user?.email || null;
-  document.body.classList.toggle("is-owner", isOwner()); try{ if(isOwner() && !window._sideInit){ window._sideInit=1; sideMenuInit(); } }catch(e){}
+  document.body.classList.toggle("is-owner", isOwner()); try{ mcOwnerInit(); }catch(e){} try{ if(isOwner() && !window._sideInit){ window._sideInit=1; sideMenuInit(); } }catch(e){}
 }
 // Il sito "beta" (ramo beta di GitHub, indirizzo che inizia con "beta--")
 // è riservato al proprietario: chi entra con un altro account viene
@@ -9225,10 +9235,35 @@ function percentile(sortedArr,p){
   return sortedArr[lo]+(sortedArr[hi]-sortedArr[lo])*(idx-lo);
 }
 
+window.mcOwnerInit=function(){ try{ const h=el("mcHorizon"); if(isOwner()&&h&&!h.querySelector('option[value="year"]')){ const o=document.createElement("option"); o.value="year"; o.textContent="Fino a fine anno"; h.appendChild(o); } }catch(e){} };
+function mcIdxOnOrBefore(dates,t){ let lo=0,hi=dates.length-1,r=-1; while(lo<=hi){ const m=(lo+hi)>>1; if(dates[m].getTime()<=t){ r=m; lo=m+1; } else hi=m-1; } return r; }
+// Stagionalità: rendimento medio del titolo, negli ultimi N anni, nella stessa finestra di calendario che parte da oggi,
+// al netto della crescita media di quegli stessi anni (altrimenti conterebbe il trend e non la stagionalità).
+function mcSeasonalExcess(nYears,calDays,sessions){
+  const D=STOCK.dates, C=STOCK.closes, last=D[D.length-1], lastIdx=D.length-1; const rows=[];
+  const t0=new Date(last.getFullYear()-nYears,last.getMonth(),last.getDate()).getTime(); const i0=mcIdxOnOrBefore(D,t0);
+  if(i0<0||D[0].getTime()>t0+10*86400000) return null; // storico troppo corto per N anni
+  const driftCal=Math.log(C[lastIdx]/C[i0])/((last.getTime()-D[i0].getTime())/86400000);
+  for(let k=1;k<=nYears;k++){
+    const st=new Date(last.getFullYear()-k,last.getMonth(),last.getDate()).getTime(), en=st+calDays*86400000;
+    const a=mcIdxOnOrBefore(D,st), b=mcIdxOnOrBefore(D,en);
+    if(a<0||b<=a||Math.abs(D[a].getTime()-st)>6*86400000||Math.abs(D[b].getTime()-en)>6*86400000) continue;
+    const ret=Math.log(C[b]/C[a]); rows.push({y:last.getFullYear()-k,ret,excess:ret-driftCal*calDays});
+  }
+  if(rows.length<2) return null;
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  return {n:rows.length,nReq:nYears,rows,meanExcess:mean(rows.map(r=>r.excess)),meanRaw:mean(rows.map(r=>r.ret)),posYears:rows.filter(r=>r.excess>0).length,muPerSession:mean(rows.map(r=>r.excess))/sessions};
+}
 window.mcModelChanged=function(){ try{ el("mcDriftWrap").style.opacity=el("mcModel").value==="fhs"?"1":"0.35"; }catch(e){} };
 window.runMonteCarlo=function(){
   if(!STOCK){ el("mcStatus").textContent="Analizza prima un titolo"; return Promise.resolve(); }
-  const horizon=parseInt(el("mcHorizon").value);
+  let horizon=parseInt(el("mcHorizon").value), yearMode=false, calDays=null;
+  if(el("mcHorizon").value==="year" && STOCK.dates && STOCK.dates.length){
+    yearMode=true; const ld=STOCK.dates[STOCK.dates.length-1]; const end=new Date(ld.getFullYear(),11,31);
+    calDays=Math.max(1,Math.round((end.getTime()-ld.getTime())/86400000)); let cnt=0; for(let t=ld.getTime()+86400000;t<=end.getTime();t+=86400000){ const wd=new Date(t).getDay(); if(wd!==0&&wd!==6) cnt++; }
+    horizon=Math.max(5,cnt);
+  }
+  if(!calDays) calDays=Math.round(horizon*365/252);
   const nSims=parseInt(el("mcSims").value);
   el("mcStatus").textContent="⏳ Simulazione in corso...";
   el("mcResultsWrap").style.display="none";
@@ -9246,7 +9281,7 @@ window.runMonteCarlo=function(){
     const paths=[]; // ogni path è un array di valori % cumulati (100 = partenza)
     // Modello (solo per il tuo account): "fhs" = simulazione storica filtrata con volatilità GJR-GARCH
     // (periodi calmi e agitati realistici) e deriva scelta; "boot" = bootstrap classico.
-    let modelUsed="boot", driftLabel="deriva storica del titolo", fhsNote="";
+    let modelUsed="boot", driftLabel="deriva storica del titolo", fhsNote="", seasInfo=null, basePaths=null, seasNote="";
     const g=(isOwner() && el("mcModel") && el("mcModel").value==="fhs") ? getGJR() : null;
     if(isOwner() && el("mcModel") && el("mcModel").value==="fhs" && !g){ fhsNote=" (storico troppo corto per il modello a ondate: uso il bootstrap classico)"; }
     if(g){
@@ -9254,18 +9289,21 @@ window.runMonteCarlo=function(){
       const dsel=el("mcDrift").value; let mu=0;
       if(dsel==="0.07"){ mu=Math.log(1.07)/252; driftLabel="deriva moderata +7% annuo"; }
       else if(dsel==="hist"){ const c=STOCK.closes; mu=Math.log(c[c.length-1]/c[0])/(c.length-1); driftLabel="deriva storica del titolo"; }
+      else if(dsel==="ytd"){ const C=STOCK.closes, D=STOCK.dates, y=D[D.length-1].getFullYear(); let bi=0; for(let i=D.length-1;i>=0;i--){ if(D[i].getFullYear()<y){ bi=i; break; } } const ns=Math.max(1,C.length-1-bi); mu=Math.log(C[C.length-1]/C[bi])/ns; driftLabel=`prosegue il ritmo dell'anno in corso (${((Math.exp(mu*252)-1)*100).toFixed(0)}% annualizzato)`; }
       else { driftLabel="nessuna deriva"; }
       const z=g.stdResid, nz=z.length;
-      for(let s=0;s<nSims;s++){
+      const gen=(m)=>{ const out=[]; for(let s=0;s<nSims;s++){
         let s2=g.s2Next, val=100; const path=[val];
         for(let d=0;d<horizon;d++){
           const xx=Math.sqrt(s2)*z[Math.floor(Math.random()*nz)];
-          val*=Math.exp(xx+mu);
+          val*=Math.exp(xx+m);
           s2=g.omega+(g.alpha+(xx<0?g.gamma:0))*xx*xx+g.beta*s2;
           path.push(val);
         }
-        paths.push(path);
-      }
+        out.push(path); } return out; };
+      const seasN=parseInt((el("mcSeason")||{}).value)||0; let muS=0;
+      if(seasN>0){ seasInfo=mcSeasonalExcess(seasN,calDays,horizon); if(seasInfo){ muS=seasInfo.muPerSession; basePaths=gen(mu); driftLabel+=` + stagionalità ultimi ${seasInfo.n} anni`; } else seasNote=" (stagionalità non calcolabile: storico troppo corto)"; }
+      gen(mu+muS).forEach(pp=>paths.push(pp));
     } else {
     for(let s=0;s<nSims;s++){
       let val=100;
@@ -9320,6 +9358,7 @@ window.runMonteCarlo=function(){
       p05,p25,p50,p75,p95 }; // array completi, servono per ricostruire il grafico nel PDF
 
     renderMonteCarloResults(p05,p25,p50,p75,p95,horizon);
+    try{ mcRenderExtras({paths,basePaths,seasInfo,yearMode,horizon,seasNote,calDays}); }catch(e){ console.error(e); }
     el("mcStatus").textContent=`✅ ${nSims.toLocaleString("it-IT")} simulazioni completate su orizzonte di ${horizon} giorni`+(modelUsed==="fhs"?` · modello: volatilità GJR-GARCH a ondate, ${driftLabel}`:` · modello: bootstrap classico (include la deriva storica)`)+fhsNote;
     el("mcResultsWrap").style.display="block";
     resolve();
@@ -9327,6 +9366,46 @@ window.runMonteCarlo=function(){
   });
 };
 
+function mcRenderExtras(x){
+  const box=el("mcExtra"); if(!box) return; box.innerHTML=""; if(!isOwner()) return;
+  const C=STOCK.closes, D=STOCK.dates, last=C[C.length-1]; const f1=v=>(v>=0?"+":"")+v.toFixed(1)+"%";
+  const summ=P=>{ const fin=P.map(p=>p[p.length-1]).sort((a,b)=>a-b); return {gain:fin.filter(v=>v>=100).length/fin.length*100,med:percentile(fin,.5)-100,fin}; };
+  const cur=summ(x.paths), card=(l,v,c)=>`<div class="card"><div class="v" style="color:${c||'var(--txt)'};font-size:15px;">${v}</div><div class="l">${l}</div></div>`;
+  let cards="", note=[], summary="";
+  if(x.yearMode){
+    const y=D[D.length-1].getFullYear(); let bi=-1; for(let i=D.length-1;i>=0;i--){ if(D[i].getFullYear()<y){ bi=i; break; } }
+    const baseIdx=bi>=0?bi:0, base=C[baseIdx], ytd=(last/base-1)*100, lvl=base/last*100; // livello di inizio anno in scala 100=oggi
+    const endAbove=P=>P.filter(p=>p[p.length-1]>=lvl).length/P.length*100, touch=P=>P.filter(p=>Math.max(...p)>=lvl).length/P.length*100;
+    cards+=card(`Anno ${y}: da inizio anno (rispetto alla chiusura ${bi>=0?"dell'ultimo giorno dell'anno prima":"del primo giorno disponibile"} ${base.toFixed(2)})`,f1(ytd),ytd>=0?"#00d4b8":"#ff6b6b");
+    cards+=card(`Probabilità di chiudere ${y} sopra ${base.toFixed(2)} (${x.horizon} sedute rimaste)`,endAbove(x.paths).toFixed(0)+"%","#ffd23f");
+    if(last<base) cards+=card(`Probabilità di toccare ${base.toFixed(2)} entro fine anno`,touch(x.paths).toFixed(0)+"%","#c77dff");
+    cards+=card(`Mediana del prezzo a fine anno`,(last*(1+cur.med/100)).toFixed(2)+" ("+f1(cur.med)+" da oggi)");
+    if(x.basePaths){ cards+=card(`Senza stagionalità: chiudere sopra ${base.toFixed(2)}`,endAbove(x.basePaths).toFixed(0)+"%"); }
+    // riepilogo in parole: dove sono oggi, quanto manca, cosa serve, probabilità con e senza stagionalità
+    const bd=D[baseIdx], need=(base/last-1)*100, sdF=(()=>{ const l=x.paths.map(p=>Math.log(p[p.length-1]/100)); const m=l.reduce((a,b)=>a+b,0)/l.length; return Math.sqrt(l.reduce((a,b)=>a+(b-m)*(b-m),0)/l.length); })();
+    const kSig=sdF>0?Math.abs(Math.log(base/last))/sdF:null, ea=endAbove(x.paths), tc=last<base?touch(x.paths):null;
+    const dir=ytd>=0?"guadagnato":"perso";
+    let t=`<b>${STOCK.ticker}</b> vale oggi <b>${last.toFixed(2)}</b>: da inizio anno (${bd.toLocaleDateString("it-IT")}, ${base.toFixed(2)}) ha ${dir} <b>${Math.abs(ytd).toFixed(1)}%</b>. Mancano <b>${x.horizon} sedute</b> al 31 dicembre. `;
+    if(last<base) t+=`Per tornare a ${base.toFixed(2)} servirebbe un rialzo di <b>+${need.toFixed(1)}%</b>${kSig!=null?` (circa ${kSig.toFixed(1)} volte la variazione tipica attesa nel periodo, ±${(sdF*100).toFixed(1)}%)`:""}. `;
+    else t+=`Per restare sopra ${base.toFixed(2)} a fine anno il prezzo può perdere al massimo ${Math.abs(need).toFixed(1)}%${kSig!=null?` (circa ${kSig.toFixed(1)} volte la variazione tipica attesa, ±${(sdF*100).toFixed(1)}%)`:""}. `;
+    t+=`Con il modello scelto (${LAST_MC_RESULT.driftLabel}) la probabilità di chiudere l'anno sopra quel livello è <b>${ea.toFixed(0)}%</b>${tc!=null?` e di toccarlo almeno una volta <b>${tc.toFixed(0)}%</b>`:""}. `;
+    const q=cur.fin; t+=`Intervallo probabile del prezzo a fine anno (dal 5° al 95° percentile): <b>${(last*q[Math.floor(q.length*0.05)]/100).toFixed(2)} – ${(last*q[Math.floor(q.length*0.95)]/100).toFixed(2)}</b> (mediana ${(last*cur.med/100+last).toFixed(2)}). `;
+    if(x.basePaths&&x.seasInfo){ const eb=endAbove(x.basePaths), dlt=ea-eb, si=x.seasInfo; const verso=(ea<2&&eb<2)?"troppo piccola per cambiare il quadro: il livello resta fuori portata nel tempo rimasto":(Math.abs(dlt)<3?"praticamente neutra":(dlt>0?"spinge verso l'alto":"spinge verso il basso"));
+      t+=`La stagionalità degli ultimi ${si.n} anni (effetto medio ${f1(si.meanExcess*100)} su questo periodo, positiva in ${si.posYears} anni su ${si.n}) è <b>${verso}</b>: la probabilità passa dal ${eb.toFixed(0)}% al <b>${ea.toFixed(0)}%</b>. ${si.n<8?"⚠ Con così pochi anni è in gran parte rumore.":""}`; }
+    else t+=`Per includere la stagionalità scegli "ultimi 5 anni" o "ultimi 10 anni" nel selettore.`;
+    summary=`<div style="margin-bottom:10px;padding:10px 12px;border-left:3px solid var(--gold);background:rgba(255,210,63,0.07);font-size:12px;color:var(--txt);line-height:1.7;">${t}</div>`;
+  }
+  if(x.seasInfo){ const si=x.seasInfo; const b=summ(x.basePaths);
+    cards+=card(`Stagionalità: effetto medio nella stessa finestra negli ultimi ${si.n} anni (al netto del trend) · anni positivi ${si.posYears}/${si.n}`,f1(si.meanExcess*100*1),si.meanExcess>=0?"#00d4b8":"#ff6b6b");
+    cards+=card(`Senza stagionalità: probabilità di guadagno · mediana`,(b.gain).toFixed(0)+"% · "+f1(b.med));
+    cards+=card(`Con stagionalità: probabilità di guadagno · mediana`,(cur.gain).toFixed(0)+"% · "+f1(cur.med),"#ffd23f");
+    note.push(`La stagionalità sposta la deriva giornaliera della simulazione di ${(si.muPerSession*100).toFixed(3)}% (effetto medio sulla finestra: ${f1(si.meanExcess*100)}) calcolata su ${si.n} ${si.n===1?"anno":"anni"}. ${si.n<8?"<span style=\"color:#ffd23f;\">⚠ Campione piccolo: con meno di 8 anni l'effetto è in gran parte rumore e può spostare la probabilità di molti punti senza una ragione reale. Confronta sempre con la riga \"senza stagionalità\".</span>":"Con questo numero di anni è un'indicazione, non una certezza."}`);
+  }
+  if(x.seasNote) note.push(x.seasNote);
+  if(LAST_MC_RESULT&&/ritmo dell'anno/.test(LAST_MC_RESULT.driftLabel||"")) note.push(`<span style="color:#ffd23f;">⚠ Hai scelto "ritmo dell'anno in corso": la simulazione assume che il rendimento dell'anno continui alla stessa velocità. È un'ipotesi forte (il trend può invertirsi): confrontala con "nessuna deriva".</span>`);
+  if(!cards&&!note.length) return;
+  box.innerHTML=summary+(cards?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-bottom:8px;">${cards}</div>`:"")+note.join("<br>");
+}
 function renderMonteCarloResults(p05,p25,p50,p75,p95,horizon){
   const r=LAST_MC_RESULT;
   const labels=Array.from({length:horizon+1},(_,i)=>i===0?"Oggi":"+"+i+"gg");
