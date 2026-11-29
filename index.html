@@ -1104,6 +1104,30 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           <div id="garchBody"></div>
         </div>
         <div class="panel" data-owner-only>
+          <div class="panel-title">📊 OPZIONI: LIVELLI DA CALL E PUT</div>
+          <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Dalle catene di opzioni (Yahoo) si ricavano i livelli dove si concentrano le posizioni: <b>Max Pain</b> (strike dove chi ha venduto opzioni paga di meno alla scadenza), <b>muro di call</b> e <b>muro di put</b> (strike con più open interest sopra e sotto il prezzo), <b>gamma exposure</b> stimata e <b>movimento atteso</b> (prezzo dello straddle). Solo titoli con opzioni quotate, in pratica USA. I dati sono ritardati e l'open interest si aggiorna una volta al giorno. La gamma exposure è un modello: assume che gli intermediari siano lunghi call e corti put, quindi è una stima, non un dato certo.</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+            <label style="font-size:11px;color:var(--dim);">Scadenze da caricare:
+              <select id="optN"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option></select>
+            </label>
+            <button class="btn primary" onclick="loadOptions()">📊 CARICA OPZIONI</button>
+            <label style="font-size:11px;color:var(--dim);">Vista:
+              <select id="optScope" onchange="renderOptions()"></select>
+            </label>
+            <button class="btn ghost" id="optLinesBtn" onclick="optToggleLines()" style="display:none;">📍 Livelli sul grafico</button>
+          </div>
+          <div id="optStatus" style="font-size:11px;color:var(--gold);margin-bottom:10px;"></div>
+          <div id="optWrap" style="display:none;">
+            <div class="cards" id="optCards" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:12px;"></div>
+            <div id="optReading" style="font-size:11px;color:var(--dim);margin-bottom:12px;line-height:1.6;"></div>
+            <div style="font-size:11px;color:var(--dim);margin-bottom:4px;">Open interest per strike (verde call in alto, rosso put in basso)</div>
+            <div style="height:280px;"><canvas id="optOiChart"></canvas></div>
+            <div style="font-size:11px;color:var(--dim);margin:12px 0 4px;">Gamma exposure netta stimata per strike (milioni di USD per +1% del prezzo)</div>
+            <div style="height:220px;"><canvas id="optGexChart"></canvas></div>
+            <div style="overflow-x:auto;margin-top:12px;"><table id="optTable" style="width:100%;border-collapse:collapse;font-size:11px;"></table></div>
+          </div>
+        </div>
+        <div class="panel" data-owner-only>
           <div class="panel-title">🌊 VOLATILITÀ EWMA &amp; CONO DI PREZZO</div>
           <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Non prevede la <em>direzione</em> del prezzo — stima quanto ampio potrebbe essere il movimento nei prossimi giorni/mesi. Usa l'EWMA (media mobile esponenziale della volatilità, λ=0,94 — lo stesso approccio di RiskMetrics/JP Morgan), che si adatta più in fretta della volatilità storica semplice quando il mercato passa da calmo a turbolento. Il cono è centrato sul prezzo attuale, senza alcuna ipotesi sulla direzione — solo l'ampiezza statisticamente attesa del movimento.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
@@ -8716,6 +8740,103 @@ window.zsShow=function(){
   const lab=[],val=[]; for(let i=0;i<r.eq.length;i+=step){ lab.push(dfmt(r.eqDates[i])); val.push(+r.eq[i].toFixed(2)); }
   zsEqChart=new Chart(cv.getContext("2d"),{type:"line",data:{labels:lab,datasets:[{label:"Capitale ($)",data:val,borderColor:"#4fa3ff",backgroundColor:"rgba(79,163,255,0.1)",pointRadius:0,borderWidth:1.5,fill:true}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#eef1f7",font:{size:9}}}},scales:{x:{ticks:{color:"#7d8aa3",font:{size:9},maxTicksLimit:8},grid:{color:"#1e2d45"}},y:{ticks:{color:"#7d8aa3",font:{size:9}},grid:{color:"#1e2d45"}}}}});
 };
+// ── OPZIONI: livelli da call e put (Max Pain, muri, gamma exposure, movimento atteso) ──
+window._opt=null;
+function optGamma(S,K,T,iv){ if(!(S>0&&K>0&&T>0&&iv>0)) return 0; const sd=iv*Math.sqrt(T); const d1=(Math.log(S/K)+0.5*iv*iv*T)/sd; return Math.exp(-0.5*d1*d1)/Math.sqrt(2*Math.PI)/(S*sd); }
+function optFmtDate(sec){ return new Date(sec*1000).toLocaleDateString("it-IT",{day:"2-digit",month:"short",year:"2-digit"}); }
+window.loadOptions=async function(){
+  if(!STOCK){ el("optStatus").textContent="Analizza prima un titolo."; return; }
+  const tk=STOCK.ticker; el("optStatus").textContent="Carico le catene di opzioni di "+tk+"…"; el("optWrap").style.display="none";
+  try{
+    const n=el("optN").value;
+    const res=await fetch(`/.netlify/functions/yahoo?ticker=${encodeURIComponent(tk)}&type=options&n=${n}`);
+    const j=await res.json();
+    if(!res.ok||j.error||!j.expirations||!j.expirations.length) throw new Error(j.error||("status "+res.status));
+    window._opt={ticker:tk,data:j,at:Date.now()};
+    const sel=el("optScope"); const nowS=Date.now()/1000;
+    sel.innerHTML=`<option value="all">Tutte le scadenze caricate</option>`+j.expirations.map((e,i)=>`<option value="${i}">${optFmtDate(e.date)} (${Math.max(0,Math.round((e.date-nowS)/86400))} gg)</option>`).join("");
+    el("optLinesBtn").style.display="inline-block";
+    el("optStatus").textContent="";
+    renderOptions();
+  }catch(e){
+    el("optStatus").textContent="⚠ Opzioni non disponibili per "+tk+": "+e.message+". Servono un titolo con opzioni quotate (in pratica USA) e la function yahoo.js aggiornata su Netlify.";
+  }
+};
+function optAnalyze(scope){
+  const d=window._opt.data; const S=d.price||STOCK.closes[STOCK.closes.length-1]; const nowS=Date.now()/1000;
+  const exps=(scope==="all")?d.expirations:[d.expirations[+scope]];
+  const byK={}; // strike -> {c,p,cv,pv,gex}
+  let callOI=0,putOI=0,callV=0,putV=0;
+  // IV ATM di riserva per i contratti con IV nulla
+  const atmIV=(e)=>{ const arr=e.calls.concat(e.puts).filter(x=>x.iv>0.02&&Math.abs(x.k/S-1)<0.05); return arr.length?arr.reduce((a,x)=>a+x.iv,0)/arr.length:0.4; };
+  exps.forEach(e=>{
+    const T=Math.max((e.date-nowS)/(365*86400),1/365); const fb=atmIV(e);
+    e.calls.forEach(x=>{ const o=byK[x.k]||(byK[x.k]={k:x.k,c:0,p:0,cv:0,pv:0,gex:0}); o.c+=x.oi; o.cv+=x.v; callOI+=x.oi; callV+=x.v; o.gex+=optGamma(S,x.k,T,x.iv>0.02?x.iv:fb)*x.oi*100*S*S*0.01; });
+    e.puts.forEach(x=>{ const o=byK[x.k]||(byK[x.k]={k:x.k,c:0,p:0,cv:0,pv:0,gex:0}); o.p+=x.oi; o.pv+=x.v; putOI+=x.oi; putV+=x.v; o.gex-=optGamma(S,x.k,T,x.iv>0.02?x.iv:fb)*x.oi*100*S*S*0.01; });
+  });
+  const rows=Object.values(byK).sort((a,b)=>a.k-b.k);
+  // Max Pain
+  let mp=null,mpVal=Infinity; rows.forEach(r=>{ const P=r.k; let tot=0; rows.forEach(q=>{ tot+=q.c*Math.max(P-q.k,0)+q.p*Math.max(q.k-P,0); }); if(tot<mpVal){ mpVal=tot; mp=P; } });
+  // muri
+  const above=rows.filter(r=>r.k>=S), below=rows.filter(r=>r.k<=S);
+  const cw=above.length?above.reduce((a,b)=>b.c>a.c?b:a):null, pw=below.length?below.reduce((a,b)=>b.p>a.p?b:a):null;
+  // gamma flip: dove la GEX cumulata (dal basso) cambia segno, strike più vicino al prezzo
+  let cum=0,flip=null,prev=null; rows.forEach(r=>{ const before=cum; cum+=r.gex; if(prev!==null&&((before<0&&cum>=0)||(before>0&&cum<=0))){ if(flip===null||Math.abs(r.k-S)<Math.abs(flip-S)) flip=r.k; } prev=cum; });
+  const netGex=rows.reduce((a,r)=>a+r.gex,0);
+  // movimento atteso dalla prima scadenza con almeno 1 giorno
+  let em=null; const near=d.expirations.find(e=>e.date-nowS>=86400)||d.expirations[0];
+  if(near){ const nk=(arr)=>arr.reduce((a,b)=>Math.abs(b.k-S)<Math.abs(a.k-S)?b:a); const c=nk(near.calls),p=nk(near.puts); const mid=x=>(x.b>0&&x.a>0)?(x.b+x.a)/2:x.l; const st=mid(c)+mid(p); if(st>0) em={date:near.date,straddle:st,pct:st/S*100,iv:((c.iv>0.02?c.iv:0)+(p.iv>0.02?p.iv:0))/((c.iv>0.02?1:0)+(p.iv>0.02?1:0)||1)}; }
+  return {S,rows,callOI,putOI,callV,putV,mp,cw,pw,flip,netGex,em,exps};
+}
+window.renderOptions=function(){
+  if(!window._opt) return; const a=optAnalyze(el("optScope").value); window._optA=a; const S=a.S;
+  el("optWrap").style.display="block";
+  const card=(l,v,c)=>`<div class="card"><div class="v" style="color:${c||'var(--txt)'};font-size:15px;">${v}</div><div class="l">${l}</div></div>`;
+  const pc=a.callOI>0?a.putOI/a.callOI:null, pcv=a.callV>0?a.putV/a.callV:null;
+  const pctTo=k=>k==null?"":` (${((k/S-1)*100>=0?"+":"")}${((k/S-1)*100).toFixed(1)}%)`;
+  el("optCards").innerHTML=
+    card("Prezzo di riferimento", S.toFixed(2))+
+    card("Max Pain", a.mp!=null?a.mp+pctTo(a.mp):"n.d.","#ffd23f")+
+    card("Muro di call (resistenza)", a.cw?a.cw.k+pctTo(a.cw.k)+" · OI "+a.cw.c.toLocaleString("it-IT"):"n.d.","#ff6b6b")+
+    card("Muro di put (supporto)", a.pw?a.pw.k+pctTo(a.pw.k)+" · OI "+a.pw.p.toLocaleString("it-IT"):"n.d.","#00d4b8")+
+    card("Gamma flip (stima)", a.flip!=null?a.flip+pctTo(a.flip):"nessuno nel range","#c77dff")+
+    card("Put/Call (open interest)", pc!=null?pc.toFixed(2):"n.d.", pc!=null&&pc>1.2?"#00d4b8":(pc!=null&&pc<0.6?"#ff6b6b":"var(--txt)"))+
+    card("Put/Call (volume di oggi)", pcv!=null?pcv.toFixed(2):"n.d.")+
+    (a.em?card("Movimento atteso fino al "+optFmtDate(a.em.date), "±"+a.em.pct.toFixed(1)+"% ("+(S-a.em.straddle).toFixed(2)+" – "+(S+a.em.straddle).toFixed(2)+")"):"");
+  // lettura in parole
+  const L=[];
+  if(a.cw&&a.pw) L.push(`Il prezzo (${S.toFixed(2)}) sta tra il muro di put a <b>${a.pw.k}</b> e il muro di call a <b>${a.cw.k}</b>: sono i livelli dove si concentrano più contratti, e spesso fanno da supporto e resistenza fino alla scadenza.`);
+  if(a.mp!=null) L.push(`Il Max Pain è a <b>${a.mp}</b>: a ridosso della scadenza il prezzo tende a gravitare verso quel livello, ma l'effetto è debole e vale soprattutto negli ultimi giorni.`);
+  L.push(a.netGex>=0?`La gamma netta stimata è <b>positiva</b>: in teoria gli intermediari coprono comprando sui cali e vendendo sui rialzi, quindi i movimenti tendono a smorzarsi.`:`La gamma netta stimata è <b>negativa</b>: in teoria le coperture amplificano i movimenti, quindi sono più probabili strappi.`);
+  if(a.flip!=null) L.push(`Il gamma flip è vicino a <b>${a.flip}</b>: da un lato e dall'altro di quel livello il regime di gamma cambia.`);
+  const small=(a.callOI+a.putOI)<2000; if(small) L.push(`<span style="color:#ffd23f;">⚠ Open interest totale molto basso (${(a.callOI+a.putOI).toLocaleString("it-IT")}): i livelli sono poco significativi.</span>`);
+  L.push(`<span style="opacity:.8;">Sono livelli di contesto basati su posizioni aperte, non previsioni; non li abbiamo ancora testati sullo storico, quindi vanno usati insieme agli altri segnali.</span>`);
+  el("optReading").innerHTML=L.join("<br>");
+  // grafici
+  const lo=S*0.75, hi=S*1.25; const rr=a.rows.filter(r=>r.k>=lo&&r.k<=hi); const labels=rr.map(r=>r.k);
+  const spotIdx=(()=>{ let bi=0,bd=1e18; labels.forEach((k,i)=>{ if(Math.abs(k-S)<bd){ bd=Math.abs(k-S); bi=i; } }); return bi; })();
+  const spotPlugin={id:"spotLine",afterDraw(ch){ const m=ch.getDatasetMeta(0); if(!m.data[spotIdx]) return; const x=m.data[spotIdx].x, ar=ch.chartArea, c=ch.ctx; c.save(); c.strokeStyle="#ffd23f"; c.setLineDash([4,3]); c.lineWidth=1.5; c.beginPath(); c.moveTo(x,ar.top); c.lineTo(x,ar.bottom); c.stroke(); c.fillStyle="#ffd23f"; c.font="10px sans-serif"; c.fillText("prezzo "+S.toFixed(2),Math.min(x+4,ar.right-80),ar.top+10); c.restore(); }};
+  const mk=(id,cfg)=>{ const old=Chart.getChart(el(id)); if(old) old.destroy(); new Chart(el(id).getContext("2d"),cfg); };
+  const axes={x:{ticks:{color:"#7d8aa3",font:{size:9},maxRotation:60,autoSkip:true},grid:{color:"#1e2d45"},stacked:true},y:{ticks:{color:"#7d8aa3",font:{size:9}},grid:{color:"#1e2d45"},stacked:true}};
+  mk("optOiChart",{type:"bar",data:{labels,datasets:[{label:"Call OI",data:rr.map(r=>r.c),backgroundColor:"#00d4b8"},{label:"Put OI",data:rr.map(r=>-r.p),backgroundColor:"#ff6b6b"}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#eef1f7",font:{size:10}}},tooltip:{callbacks:{label:c=>c.dataset.label+": "+Math.abs(c.parsed.y).toLocaleString("it-IT")}}},scales:axes},plugins:[spotPlugin]});
+  mk("optGexChart",{type:"bar",data:{labels,datasets:[{label:"GEX netta (M USD / +1%)",data:rr.map(r=>+(r.gex/1e6).toFixed(2)),backgroundColor:rr.map(r=>r.gex>=0?"#c77dff":"#ff9f1c")}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{color:"#7d8aa3",font:{size:9},maxRotation:60},grid:{color:"#1e2d45"}},y:{ticks:{color:"#7d8aa3",font:{size:9}},grid:{color:"#1e2d45"}}}},plugins:[spotPlugin]});
+  // tabella per scadenza
+  const nowS=Date.now()/1000; const d=window._opt.data;
+  let h=`<tr style="color:var(--dim);text-align:right;"><th style="text-align:left;padding:4px 8px;">Scadenza</th><th>Giorni</th><th>Max Pain</th><th>Muro call</th><th>Muro put</th><th>P/C (OI)</th><th>Open interest totale</th></tr>`;
+  d.expirations.forEach((e,i)=>{ const sub=optAnalyze(String(i)); const days=Math.max(0,Math.round((e.date-nowS)/86400));
+    h+=`<tr style="text-align:right;border-top:1px solid var(--line);"><td style="text-align:left;padding:4px 8px;">${optFmtDate(e.date)}</td><td>${days}</td><td>${sub.mp??"—"}</td><td>${sub.cw?sub.cw.k:"—"}</td><td>${sub.pw?sub.pw.k:"—"}</td><td>${sub.callOI?(sub.putOI/sub.callOI).toFixed(2):"—"}</td><td>${(sub.callOI+sub.putOI).toLocaleString("it-IT")}</td></tr>`; });
+  el("optTable").innerHTML=h;
+  if(window._optLinesOn) optDrawLines();
+};
+window.optDrawLines=function(){
+  optClearLines(); const a=window._optA; if(!a||!candleSeries) return;
+  window._optLines=[];
+  const add=(price,color,title,style)=>{ if(price==null||!isFinite(price)) return; try{ window._optLines.push(candleSeries.createPriceLine({price,color,lineWidth:1,lineStyle:style,axisLabelVisible:true,title})); }catch(e){} };
+  add(a.pw&&a.pw.k,"#00d4b8","Put wall",2); add(a.cw&&a.cw.k,"#ff6b6b","Call wall",2); add(a.mp,"#ffd23f","Max Pain",1); add(a.flip,"#c77dff","Gamma flip",3);
+};
+function optClearLines(){ (window._optLines||[]).forEach(l=>{ try{ candleSeries.removePriceLine(l); }catch(e){} }); window._optLines=[]; }
+window.optToggleLines=function(){ window._optLinesOn=!window._optLinesOn; if(window._optLinesOn){ optDrawLines(); el("optLinesBtn").textContent="📍 Nascondi livelli dal grafico"; } else { optClearLines(); el("optLinesBtn").textContent="📍 Livelli sul grafico"; } };
+
 window.runClassicLab=async function(){
   const box=el("clsLab"); box.style.display="block";
   if(!STOCK){ box.innerHTML="⚠️ Analizza prima un titolo nel tab Grafico."; return; }
