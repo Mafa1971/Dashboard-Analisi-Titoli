@@ -2328,9 +2328,9 @@ function _renderPocTableCore(){
 // Una riga per analisi: valore attuale · riferimento per l'ingresso · spunte Long/Short.
 // L / S: 1 = allineato, -1 = contrario, 0 = neutro, 2 = favorevole ma contro trend.
 let _riepToken=0, _riepRows={};
-const RIEP_ORDER=["trend","ath","cicli","setup","livelli","rr","earn","insider","zscore","vol","rsi","hurst","target","fv","bilancio","bench","stagion","markov","riskerg","pattern","mc","regime","strategia","score"];
-const RIEP_LABEL={trend:"Trend",cicli:"Cicli bull/bear",setup:"Setup di inversione",livelli:"Livelli POC",rr:"Rischio/Rendimento",ath:"Massimi storici (ATH)",earn:"Trimestrale (anti-gap)",insider:"Insider e filing SEC",zscore:"Z-Score (timing)",vol:"Volatilità GJR-GARCH",rsi:"Momentum RSI",hurst:"Hurst (settimanale)",target:"Target analisti",fv:"Fair Value (modelli)",bilancio:"Bilancio",bench:"Benchmark",stagion:"Stagionalità",markov:"Markov settimanale",riskerg:"Rischio/Ergodicità",pattern:"Pattern candele",mc:"Monte Carlo",regime:"Regime",strategia:"Strategia",score:"Stock Score"};
-const RIEP_TAB={target:"Bilancio",fv:"Bilancio",bilancio:"Bilancio",bench:"Benchmark",stagion:"Stagionalita",markov:"Markov",riskerg:"Ergodicita",pattern:"Pattern",mc:"MonteCarlo",regime:"Regime",strategia:"Strategia",score:"Score",vol:"Volatilita"};
+const RIEP_ORDER=["trend","ath","cicli","setup","livelli","opz","rr","earn","insider","zscore","vol","rsi","hurst","target","fv","bilancio","bench","stagion","markov","riskerg","pattern","mc","regime","strategia","score"];
+const RIEP_LABEL={opz:"Opzioni (livelli call/put)",trend:"Trend",cicli:"Cicli bull/bear",setup:"Setup di inversione",livelli:"Livelli POC",rr:"Rischio/Rendimento",ath:"Massimi storici (ATH)",earn:"Trimestrale (anti-gap)",insider:"Insider e filing SEC",zscore:"Z-Score (timing)",vol:"Volatilità GJR-GARCH",rsi:"Momentum RSI",hurst:"Hurst (settimanale)",target:"Target analisti",fv:"Fair Value (modelli)",bilancio:"Bilancio",bench:"Benchmark",stagion:"Stagionalità",markov:"Markov settimanale",riskerg:"Rischio/Ergodicità",pattern:"Pattern candele",mc:"Monte Carlo",regime:"Regime",strategia:"Strategia",score:"Stock Score"};
+const RIEP_TAB={opz:"Volatilita",target:"Bilancio",fv:"Bilancio",bilancio:"Bilancio",bench:"Benchmark",stagion:"Stagionalita",markov:"Markov",riskerg:"Ergodicita",pattern:"Pattern",mc:"MonteCarlo",regime:"Regime",strategia:"Strategia",score:"Score",vol:"Volatilita"};
 const _fx=(v,d=2)=>(v==null||!isFinite(v))?"n.d.":Number(v).toFixed(d);
 const _sg=(v,d=1)=>(v==null||!isFinite(v))?"n.d.":(v>=0?"+":"")+Number(v).toFixed(d);
 function _ema(arr,n){ const out=new Array(arr.length).fill(null); if(arr.length<n) return out; let s0=0; for(let i=0;i<n;i++) s0+=arr[i]; let e=s0/n; out[n-1]=e; const a=2/(n+1); for(let i=n;i<arr.length;i++){ e=a*arr[i]+(1-a)*e; out[i]=e; } return out; }
@@ -2892,6 +2892,25 @@ function rpPattern(){
   let L=0,S=0; if(bull&&!bear){ L=1; S=-1; } else if(bear&&!bull){ S=1; L=-1; }
   return {val:txt.join(" · "), refL, refS, L, S};
 }
+async function rpOpz(){
+  const tk=STOCK.ticker;
+  if(/[.:=^]/.test(tk)) return {nd:true,val:"opzioni non disponibili (solo titoli con opzioni quotate, in pratica USA)"};
+  try{ await optEnsure(tk,6,false); }catch(e){ return {nd:true,val:"opzioni non disponibili: "+e.message}; }
+  const a=optAnalyze("all"), S=a.S, tot=a.callOI+a.putOI;
+  const pc=v=>v==null?"":` (${v>=S?"+":""}${((v/S-1)*100).toFixed(1)}%)`;
+  const refL="supporto (muro di put) entro 3% sotto il prezzo e resistenza (muro di call) ad almeno +5% ✅; muro di call a meno di 2% sopra ❌";
+  const refS="muro di call entro 3% sopra e muro di put ad almeno 5% sotto ✅; muro di put a meno di 2% sotto ❌";
+  const lv={pw:a.pw?a.pw.k:null,cw:a.cw?a.cw.k:null,mp:a.mp,flip:a.flip};
+  const parts=[`Max Pain ${a.mp}${pc(a.mp)}`, a.cw?`muro call ${a.cw.k}${pc(a.cw.k)} (OI ${a.cw.c.toLocaleString("it-IT")})`:"muro call n.d.", a.pw?`muro put ${a.pw.k}${pc(a.pw.k)} (OI ${a.pw.p.toLocaleString("it-IT")})`:"muro put n.d.", a.flip!=null?`gamma flip ${a.flip}${pc(a.flip)}`:"nessun gamma flip", `Put/Call (OI) ${a.callOI?(a.putOI/a.callOI).toFixed(2):"n.d."}`];
+  if(a.em) parts.push(`movimento atteso ±${a.em.pct.toFixed(1)}% fino al ${optFmtDate(a.em.date)}`);
+  const why=[`${a.exps.length} scadenze (${a.exps.some(e=>optIsMonthly(e.date))?"con":"senza"} la mensile)`,a.netGex>=0?"gamma netta stimata positiva: i movimenti tendono a smorzarsi":"gamma netta stimata negativa: i movimenti possono accelerare"];
+  if(tot<5000) why.push("open interest totale molto basso: livelli poco significativi");
+  if(a.em&&a.em.noQuote) why.push("prezzi delle opzioni non aggiornati (mercato chiuso): il movimento atteso può essere gonfiato");
+  if(tot<5000||!a.pw||!a.cw) return {val:parts.join(" · "),why:why.join(" · "),refL,refS,L:0,S:0,lv};
+  const dPut=(S-a.pw.k)/S*100, dCall=(a.cw.k-S)/S*100;
+  const L=(dCall<2)?-1:((dPut<=3&&dCall>=5)?1:0), Sh=(dPut<2)?-1:((dCall<=3&&dPut>=5)?1:0);
+  return {val:parts.join(" · "),why:why.join(" · "),refL,refS,L,S:Sh,lv};
+}
 async function rpMC(){
   try{ await runMonteCarlo(); }catch(e){}
   const m=LAST_MC_RESULT; if(!m) return {nd:true,val:"simulazione non riuscita"};
@@ -2927,9 +2946,9 @@ function rpScore(){
     why:(mid?`punteggio tra 40 e 60: serve almeno 60 per il Long, sotto 40 per lo Short. `:"")+(thin?`Copertura bassa (${sc.coveragePct}%): mancano ${sc.missing.map(k=>SCORE_LABELS[k]||k).join(", ")}, quindi il punteggio è meno affidabile`:"")||null,
     refL:"score ≥ 60 (❌ sotto 40)", refS:"score < 40 (❌ da 60 in su)", L:sc.score>=60?1:(sc.score<40?-1:0), S:sc.score<40?1:(sc.score>=60?-1:0)};
 }
-const RP={trend:rpTrend,cicli:rpCicli,setup:rpSetup,livelli:rpLivelli,rr:rpRR,ath:rpATH,earn:rpEarn,insider:rpInsider,fv:rpFV,zscore:rpZ,vol:rpVol,rsi:rpRsi,hurst:rpHurst,target:rpTarget,bilancio:rpBilancio,bench:rpBench,stagion:rpStagion,markov:rpMarkov,riskerg:rpRiskErg,pattern:rpPattern,mc:rpMC,regime:rpRegime,strategia:rpStrategia,score:rpScore};
+const RP={opz:rpOpz,trend:rpTrend,cicli:rpCicli,setup:rpSetup,livelli:rpLivelli,rr:rpRR,ath:rpATH,earn:rpEarn,insider:rpInsider,fv:rpFV,zscore:rpZ,vol:rpVol,rsi:rpRsi,hurst:rpHurst,target:rpTarget,bilancio:rpBilancio,bench:rpBench,stagion:rpStagion,markov:rpMarkov,riskerg:rpRiskErg,pattern:rpPattern,mc:rpMC,regime:rpRegime,strategia:rpStrategia,score:rpScore};
 // ordine di calcolo: prima i rapidi, poi quelli che scaricano dati o aggiornano altre tab (regime → benchmark → bilancio → MC → strategia → score)
-const RIEP_RUN=["trend","ath","cicli","setup","livelli","rr","earn","insider","zscore","rsi","hurst","stagion","riskerg","pattern","markov","vol","target","fv","regime","bench","bilancio","mc","strategia","score"];
+const RIEP_RUN=["trend","ath","cicli","setup","livelli","rr","earn","insider","zscore","rsi","hurst","stagion","riskerg","pattern","markov","vol","opz","target","fv","regime","bench","bilancio","mc","strategia","score"];
 
 // Ogni riga ha un tempo massimo: se una tab si blocca, le altre righe vanno avanti.
 function _riepRun(id){
@@ -2961,7 +2980,7 @@ function riepRender(){
 }
 const RIEP_AREA=[
  ["Trend e regime",["trend","regime","bench","hurst","stagion","ath"]],
- ["Timing e livelli",["cicli","setup","livelli","zscore","rsi","vol","pattern","markov"]],
+ ["Timing e livelli",["cicli","setup","livelli","opz","zscore","rsi","vol","pattern","markov"]],
  ["Valore e fondamentali",["target","fv","bilancio","score"]],
  ["Rischio e probabilità",["rr","earn","insider","riskerg","mc","strategia"]]
 ];
@@ -2984,6 +3003,7 @@ function riepSynth(){
   if((rs&&/ipervenduto estremo/.test(rs.val||""))||(zs&&/ESTREMO/.test(zs.val||"")&&/Z -/.test(zs.val||""))) parts.push("ipervenduto estremo: rimbalzo tattico possibile, uno Short ora arriva in ritardo");
   else if((rs&&/ipercomprato/.test(rs.val||""))||(zs&&/ESTREMO/.test(zs.val||"")&&/Z \d/.test(zs.val||""))) parts.push("ipercomprato estremo: ritracciamento possibile, un Long ora arriva in ritardo");
   const rr=g("rr"); if(rr&&!rr.nd&&rr.rrL!=null){ parts.push(rr.rrL<1.5&&rr.rrS<1.5?`rischio/rendimento sfavorevole su entrambi i lati (Long ${rr.rrL.toFixed(1)}:1, Short ${rr.rrS.toFixed(1)}:1)`:`miglior rischio/rendimento: ${rr.rrL>=rr.rrS?"Long":"Short"} ${Math.max(rr.rrL,rr.rrS).toFixed(1)}:1`); }
+  const op=g("opz"); if(op&&!op.nd&&op.lv&&op.lv.pw!=null&&op.lv.cw!=null) parts.push(`livelli dalle opzioni: supporto ${op.lv.pw}, resistenza ${op.lv.cw}${op.lv.mp!=null?", Max Pain "+op.lv.mp:""}`);
   const lv=g("livelli"); if(lv&&!lv.nd&&/zona alternativa|supporto/.test(lv.val||"")&&lv.why&&/Poi:/.test(lv.why)){ const m=/Poi: (.*)$/.exec(lv.why); if(m) parts.push("zone successive di attesa: "+m[1]); }
   const sentence=parts.length?`<div style="margin:8px 0;padding:8px 10px;border-left:3px solid var(--gold);background:rgba(255,210,63,0.07);"><strong style="color:var(--gold);">Sintesi:</strong> ${parts.join("; ")}.</div>`:"";
   return `<div style="font-weight:700;color:var(--gold);margin:6px 0 4px;">Sintesi per area</div><div style="overflow-x:auto;"><table><tr><th style="text-align:left;">Area</th><th>Long</th><th>Short</th><th style="text-align:left;">Lettura</th></tr>${rowsHtml}</table></div>${sentence}`;
@@ -5693,11 +5713,14 @@ window.riepDigestForAI=function(){
     const ids=RIEP_ORDER.filter(id=>_riepRows[id]); if(ids.length<8) return "";
     const tx=h=>String(h==null?"":h).replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
     const sym={1:"OK",[-1]:"NO",2:"~",0:"-"};
-    const keyWhy={setup:1,rr:1,livelli:1,insider:1,fv:1,ath:1,cicli:1};
+    const keyWhy={setup:1,rr:1,livelli:1,insider:1,fv:1,ath:1,cicli:1,opz:1};
     const lines=ids.map(id=>{ const r=_riepRows[id]; if(r.nd) return `- ${RIEP_LABEL[id]}: n.d.`;
       return `- ${RIEP_LABEL[id]} [Long ${sym[r.L]||"-"} / Short ${sym[r.S]||"-"}]: ${tx(r.val).slice(0,190)}`+(keyWhy[id]&&r.why?` | nota: ${tx(r.why).slice(0,170)}`:""); });
     const foot=el("riepFoot")?tx(el("riepFoot").innerText||el("riepFoot").textContent):"";
-    return `\n\nRIEPILOGO DECISIONALE (calcolato dall'app su soglie fisse, Long/Short: OK allineato, NO contrario, ~ favorevole ma contro trend):\n${lines.join("\n")}\n\nSINTESI DELL'APP: ${foot.slice(0,900)}`;
+    const cl=STOCK.closes, nC=cl.length, pr=k=>nC>k?((cl[nC-1]/cl[nC-1-k]-1)*100):null, f1=v=>v==null?"n.d.":(v>=0?"+":"")+v.toFixed(1)+"%";
+    const win=cl.slice(-30), pk=Math.max(...win), pkIdx=nC-30+win.indexOf(pk);
+    const recent=`\n\nANDAMENTO RECENTE: ultime 5 sedute ${f1(pr(5))}, 10 sedute ${f1(pr(10))}, 15 sedute (circa 3 settimane) ${f1(pr(15))}, 21 sedute ${f1(pr(21))}; massimo delle ultime 30 sedute ${pk.toFixed(2)} (${nC-1-pkIdx} sedute fa), prezzo attuale ${f1((cl[nC-1]/pk-1)*100)} da quel massimo.`;
+    return recent+`\n\nRIEPILOGO DECISIONALE (calcolato dall'app su soglie fisse, Long/Short: OK allineato, NO contrario, ~ favorevole ma contro trend):\n${lines.join("\n")}\n\nSINTESI DELL'APP: ${foot.slice(0,900)}`;
   }catch(e){ return ""; }
 };
 window.askAIAboutTab=async function(tabName){
@@ -5760,7 +5783,7 @@ Il ciclo in corso è più lungo/corto della media storica? Il prezzo attuale è 
     if(dg){
       prompt=base.replace("max 200 parole","max 320 parole")+prompt.slice(base.length)+dg+`
 
-COMPITO: usa TUTTI i dati sopra (cicli, Volume Profile e Riepilogo) per dare una lettura operativa, a paragrafi brevi con emoji, in questo ordine: 1) 🧭 Quadro: direzione prevalente e perché, citando le righe che pesano di più; 2) ⚠️ Cosa non torna: contraddizioni tra indicatori, righe a campione piccolo o poco affidabili (stagionalità, Monte Carlo, ecc.) e cautele (ipervenduto/ipercomprato estremo, ingresso in ritardo); 3) 🎯 Suggerimento: Long, Short o ATTENDERE, con livelli di ingresso, stop e target presi dai livelli POC/ATR indicati e il rapporto rischio/rendimento; 4) 🔔 Cosa deve succedere per cambiare idea (condizioni di invalidazione o di conferma). Non inventare numeri che non compaiono nei dati. Se i dati dicono di attendere, dillo chiaramente. Chiudi con una riga: non è un consiglio di investimento.`;
+COMPITO: usa TUTTI i dati sopra (cicli, Volume Profile e Riepilogo) per dare una lettura operativa, a paragrafi brevi con emoji, in questo ordine: 1) 🧭 Quadro: direzione prevalente e perché, citando le righe che pesano di più; 2) ⚠️ Cosa non torna: contraddizioni tra indicatori, righe a campione piccolo o poco affidabili (stagionalità, Monte Carlo, ecc.) e cautele (ipervenduto/ipercomprato estremo, ingresso in ritardo). Tieni conto dei dati di ANDAMENTO RECENTE: dopo un calo o un rialzo brusco dì se pesa il rischio di rimbalzo o di prosecuzione, e come si leggono i livelli delle opzioni in quel contesto; 3) 🎯 Suggerimento: Long, Short o ATTENDERE, con livelli di ingresso, stop e target presi dai livelli POC/ATR indicati e, se presenti, dai livelli delle opzioni (muro di put e di call, Max Pain, gamma flip), e il rapporto rischio/rendimento; 4) 🔔 Cosa deve succedere per cambiare idea (condizioni di invalidazione o di conferma). Non inventare numeri che non compaiono nei dati. Se i dati dicono di attendere, dillo chiaramente. Chiudi con una riga: non è un consiglio di investimento.`;
     }
   }
 
@@ -8762,17 +8785,24 @@ window._opt=null;
 function optGamma(S,K,T,iv){ if(!(S>0&&K>0&&T>0&&iv>0)) return 0; const sd=iv*Math.sqrt(T); const d1=(Math.log(S/K)+0.5*iv*iv*T)/sd; return Math.exp(-0.5*d1*d1)/Math.sqrt(2*Math.PI)/(S*sd); }
 function optIsMonthly(sec){ const d=new Date(sec*1000); return d.getUTCDay()===5&&d.getUTCDate()>=15&&d.getUTCDate()<=21; }
 function optFmtDate(sec){ return new Date(sec*1000).toLocaleDateString("it-IT",{day:"2-digit",month:"short",year:"2-digit"}); }
+async function optEnsure(tk,n,force){
+  const o=window._opt;
+  if(!force&&o&&o.ticker===tk&&o.n===n&&Date.now()-o.at<600000) return o;
+  const res=await fetch(`/.netlify/functions/yahoo?ticker=${encodeURIComponent(tk)}&type=options&n=${n}`);
+  const j=await res.json();
+  if(!res.ok||j.error||!j.expirations||!j.expirations.length) throw new Error(j.error||("status "+res.status));
+  window._opt={ticker:tk,data:j,at:Date.now(),n};
+  optFillScope(); return window._opt;
+}
+function optFillScope(){
+  const sel=el("optScope"); if(!sel||!window._opt) return; const j=window._opt.data; const nowS=Date.now()/1000;
+  sel.innerHTML=`<option value="all">Tutte le scadenze caricate</option>`+j.expirations.map((e,i)=>`<option value="${i}">${optFmtDate(e.date)} (${Math.max(0,Math.round((e.date-nowS)/86400))} gg${optIsMonthly(e.date)?", mensile":""})</option>`).join("");
+}
 window.loadOptions=async function(){
   if(!STOCK){ el("optStatus").textContent="Analizza prima un titolo."; return; }
   const tk=STOCK.ticker; el("optStatus").textContent="Carico le catene di opzioni di "+tk+"…"; el("optWrap").style.display="none";
   try{
-    const n=el("optN").value;
-    const res=await fetch(`/.netlify/functions/yahoo?ticker=${encodeURIComponent(tk)}&type=options&n=${n}`);
-    const j=await res.json();
-    if(!res.ok||j.error||!j.expirations||!j.expirations.length) throw new Error(j.error||("status "+res.status));
-    window._opt={ticker:tk,data:j,at:Date.now()};
-    const sel=el("optScope"); const nowS=Date.now()/1000;
-    sel.innerHTML=`<option value="all">Tutte le scadenze caricate</option>`+j.expirations.map((e,i)=>`<option value="${i}">${optFmtDate(e.date)} (${Math.max(0,Math.round((e.date-nowS)/86400))} gg${optIsMonthly(e.date)?", mensile":""})</option>`).join("");
+    await optEnsure(tk,el("optN").value,true);
     el("optLinesBtn").style.display="inline-block";
     el("optStatus").textContent="";
     renderOptions();
