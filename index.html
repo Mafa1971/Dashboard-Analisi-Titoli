@@ -1238,6 +1238,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           </div>
           <div class="cards" id="mcCardsWrap" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));"></div>
           <div id="mcExtra" style="font-size:11px;color:var(--dim);margin:10px 0;line-height:1.6;"></div>
+          <div id="mcRecovery" data-owner-only style="font-size:11px;color:var(--dim);margin:10px 0;line-height:1.6;"></div>
           <div class="panel">
             <div class="panel-title">🎯 PROBABILITÀ DI SOGLIE</div>
             <div id="mcThresholdWrap" style="overflow-x:auto;"></div>
@@ -9302,6 +9303,7 @@ window.runMonteCarlo=function(){
           path.push(val);
         }
         out.push(path); } return out; };
+      window._mcCtx={g,mu};
       const seasN=parseInt((el("mcSeason")||{}).value)||0; let muS=0;
       if(seasN>0){ seasInfo=mcSeasonalExcess(seasN,calDays,horizon); if(seasInfo){ muS=seasInfo.muPerSession; basePaths=gen(mu); driftLabel+=` + stagionalità ultimi ${seasInfo.n} anni`; } else seasNote=" (stagionalità non calcolabile: storico troppo corto)"; }
       gen(mu+muS).forEach(pp=>paths.push(pp));
@@ -9360,6 +9362,7 @@ window.runMonteCarlo=function(){
 
     renderMonteCarloResults(p05,p25,p50,p75,p95,horizon);
     try{ mcRenderExtras({paths,basePaths,seasInfo,yearMode,horizon,seasNote,calDays}); }catch(e){ console.error(e); }
+    try{ if(modelUsed!=="fhs") window._mcCtx=null; mcRenderRecovery(); }catch(e){ console.error(e); }
     el("mcStatus").textContent=`✅ ${nSims.toLocaleString("it-IT")} simulazioni completate su orizzonte di ${horizon} giorni`+(modelUsed==="fhs"?` · modello: volatilità GJR-GARCH a ondate, ${driftLabel}`:` · modello: bootstrap classico (include la deriva storica)`)+fhsNote;
     el("mcResultsWrap").style.display="block";
     resolve();
@@ -9367,6 +9370,53 @@ window.runMonteCarlo=function(){
   });
 };
 
+// ── TEMPO DI RECUPERO: dal calo attuale al ritorno sul massimo, dalla storia del titolo e dal modello ──
+function mcRenderRecovery(){
+  const box=el("mcRecovery"); if(!box) return; box.innerHTML=""; if(!isOwner()||!STOCK) return;
+  const C=STOCK.closes, D=STOCK.dates, n=C.length; if(n<260) return;
+  const fd=i=>D[i].toLocaleDateString("it-IT",{day:"2-digit",month:"short",year:"2-digit"});
+  const mo=s=>{ const m=s/21; return m<1.5?s+" sedute":(m<24?"circa "+Math.round(m)+" mesi":"circa "+(m/12).toFixed(1)+" anni"); };
+  // episodi di calo: da un massimo (ATH progressivo) al ritorno su quel massimo
+  let peak=C[0], pk=0, eps=[], cur=null;
+  for(let i=1;i<n;i++){
+    if(C[i]>=peak){ if(cur){ cur.rec=i; eps.push(cur); cur=null; } peak=C[i]; pk=i; }
+    else { if(!cur) cur={pk,peak,trough:i,minDD:C[i]/peak-1,rec:null}; if(C[i]/peak-1<cur.minDD){ cur.minDD=C[i]/peak-1; cur.trough=i; } }
+  }
+  if(cur) eps.push(cur);
+  const now=C[n-1], ddNow=now/peak-1;
+  if(ddNow>-0.05){ box.innerHTML=`<div style="padding:10px 12px;border-left:3px solid var(--gold);background:rgba(255,210,63,0.07);color:var(--txt);">⏱ <b>Tempo di recupero:</b> ${STOCK.ticker} è a ${(ddNow*100).toFixed(1)}% dal massimo storico (${peak.toFixed(2)}): non c'è un calo da recuperare.</div>`; return; }
+  const sinceDays=n-1-pk;
+  // dal momento in cui, in ogni episodio passato, il calo ha raggiunto la profondità attuale
+  const rows=[]; let rec=[], never=0;
+  eps.forEach(e=>{
+    if(e===cur) return; // l'episodio in corso non è un caso passato
+    if(e.minDD>ddNow) return; // non è mai arrivato a questa profondità
+    let hit=-1; for(let i=e.pk;i<(e.rec??n);i++){ if(C[i]/e.peak-1<=ddNow){ hit=i; break; } }
+    if(hit<0) return;
+    const days=e.rec!=null?e.rec-hit:null; rows.push({e,hit,days}); if(days!=null) rec.push(days); else never++;
+  });
+  const med=a=>{ const b=a.slice().sort((x,y)=>x-y); return b.length?(b.length%2?b[(b.length-1)/2]:(b[b.length/2-1]+b[b.length/2])/2):null; };
+  let hist;
+  if(!rows.length) hist=`Nella storia di ${STOCK.ticker} (${D[0].getFullYear()}–${D[n-1].getFullYear()}) non ci sono altri cali ampi quanto quello attuale (${(ddNow*100).toFixed(0)}%): non c'è un precedente su cui basarsi.`;
+  else {
+    const m=med(rec);
+    hist=`Nella storia di ${STOCK.ticker} ${rows.length===1?"c'è 1 precedente":"ci sono "+rows.length+" precedenti"} in cui il prezzo è arrivato almeno a ${(ddNow*100).toFixed(0)}% dal massimo: ${rec.length?`${rec.length} ${rec.length===1?"ha":"hanno"} recuperato il massimo, ${rec.length>1?"in mediana ":""}dopo <b>${m} sedute (${mo(m)})</b>${rec.length>1?` (da ${Math.min(...rec)} a ${Math.max(...rec)})`:""}`:"nessuno ha recuperato"}${never?`, ${never} ${never===1?"non ha":"non hanno"} ancora recuperato nei dati`:""}.`;
+  }
+  // simulazione: probabilità di tornare sul massimo entro 3, 6, 12, 24 mesi
+  let simTxt="", simTab="";
+  const ctx=window._mcCtx||(()=>{ const g=getGJR(); return g?{g,mu:0}:null; })();
+  if(ctx){
+    const {g,mu}=ctx, H=504, N=2000, lvl=Math.log(peak/now), z=g.stdResid, nz=z.length, hits=[];
+    for(let s=0;s<N;s++){ let s2=g.s2Next, lp=0, h=0; for(let d=1;d<=H;d++){ const xx=Math.sqrt(s2)*z[Math.floor(Math.random()*nz)]; lp+=xx+mu; s2=g.omega+(g.alpha+(xx<0?g.gamma:0))*xx*xx+g.beta*s2; if(lp>=lvl){ h=d; break; } } hits.push(h); }
+    const pAt=d=>hits.filter(h=>h>0&&h<=d).length/N*100, ok=hits.filter(h=>h>0).sort((a,b)=>a-b), fp=v=>(v>0&&v<0.5)?"<1%":v.toFixed(0)+"%";
+    simTab=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0;">`+[[63,"3 mesi"],[126,"6 mesi"],[252,"12 mesi"],[504,"24 mesi"]].map(([d,l])=>`<div class="card"><div class="v" style="color:#ffd23f;font-size:15px;">${fp(pAt(d))}</div><div class="l">Probabilità di tornare a ${peak.toFixed(2)} entro ${l}</div></div>`).join("")+`</div>`;
+    simTxt=`Il modello (${window._mcCtx?LAST_MC_RESULT.driftLabel:"nessuna deriva"}, volatilità GJR-GARCH) simula 2 anni: servirebbe un rialzo di <b>+${((peak/now-1)*100).toFixed(0)}%</b>${ok.length>=N*0.02?` e, nei casi in cui avviene, il tempo mediano è <b>${ok[Math.floor(ok.length/2)]} sedute (${mo(ok[Math.floor(ok.length/2)])})</b>`:""}; entro 24 mesi succede nel ${fp(pAt(504))} dei percorsi${ok.length<N*0.02?" (praticamente mai: il calo è troppo profondo per il tempo considerato)":""}.`;
+  }
+  const small=rows.length<5?`<span style="color:#ffd23f;">⚠ ${rows.length<=1?"Pochissimi precedenti":"Pochi precedenti"}: la statistica storica è indicativa, non solida.</span> `:"";
+  const surv=`<span style="opacity:.85;">Attenzione: la storia passata riguarda un titolo che è sopravvissuto e che spesso ha recuperato; per aziende in crisi vera il recupero può non arrivare mai.</span>`;
+  let tb=""; if(rows.length){ tb=`<div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><tr style="color:var(--dim);text-align:right;"><th style="text-align:left;padding:4px 8px;">Massimo del</th><th>Calo massimo</th><th>Minimo del</th><th>Sedute dal calo attuale al recupero</th></tr>`+rows.map(r=>`<tr style="text-align:right;border-top:1px solid var(--line);"><td style="text-align:left;padding:4px 8px;">${fd(r.e.pk)} (${r.e.peak.toFixed(2)})</td><td>${(r.e.minDD*100).toFixed(0)}%</td><td>${fd(r.e.trough)}</td><td>${r.days!=null?r.days+" ("+mo(r.days)+")":"non ancora recuperato"}</td></tr>`).join("")+`</table></div>`; }
+  box.innerHTML=`<div style="padding:10px 12px;border-left:3px solid var(--gold);background:rgba(255,210,63,0.07);color:var(--txt);font-size:12px;line-height:1.7;">⏱ <b>Tempo di recupero:</b> ${STOCK.ticker} è a <b>${(ddNow*100).toFixed(1)}%</b> dal massimo storico (${peak.toFixed(2)} del ${fd(pk)}, ${sinceDays} sedute fa). ${hist} ${simTxt}</div>`+simTab+tb+`<div style="margin-top:6px;">${small}${surv}</div>`;
+}
 function mcRenderExtras(x){
   const box=el("mcExtra"); if(!box) return; box.innerHTML=""; if(!isOwner()) return;
   const C=STOCK.closes, D=STOCK.dates, last=C[C.length-1]; const f1=v=>(v>=0?"+":"")+v.toFixed(1)+"%";
