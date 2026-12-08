@@ -717,7 +717,10 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <label>Finestra (candele)<br><input id="zsW" type="number" value="50" min="20" max="504" style="width:70px;"></label>
               <label>Soglia ±Z<br><input id="zsThr" type="number" value="2" step="0.25" min="1" max="4" style="width:60px;"></label>
               <label>Storico (anni)<br><select id="zsYears"><option value="3" selected>3</option><option value="5">5</option><option value="10">10</option><option value="99">tutto</option></select></label>
-              <label>Uscita<br><select id="zsExit"><option value="zero">Z torna a 0</option><option value="opp">Z alla banda opposta</option><option value="time">Dopo 20 candele</option></select></label>
+              <label>Uscita<br><select id="zsExit"><option value="zero">Z torna a 0</option><option value="opp">Z alla banda opposta</option><option value="time">Dopo 20 candele</option><option value="trail">Trailing stop (ATR)</option></select></label>
+              <label>Trailing (× ATR)<br><input id="zsTrailK" type="number" value="3" step="0.5" min="1" max="8" style="width:60px;"></label>
+              <label>Direzioni<br><select id="zsDirs"><option value="both" selected>Long e Short</option><option value="long">Solo Long</option><option value="short">Solo Short</option></select></label>
+              <label>Filtro di trend<br><select id="zsTrend"><option value="none" selected>nessuno</option><option value="sma200">Long sopra SMA200, Short sotto</option></select></label>
               <label>Stop (× ATR14)<br><input id="zsStop" type="number" value="2" step="0.5" min="0.5" max="6" style="width:60px;"></label>
               <label>Capitale ($)<br><input id="zsCap" type="number" value="10000" style="width:80px;"></label>
               <label>Rischio per operazione (%)<br><input id="zsRisk" type="number" value="1" step="0.25" min="0.1" max="5" style="width:60px;"></label>
@@ -725,6 +728,13 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <button class="btn primary" onclick="runZScoreSim()">▶ ESEGUI SIMULAZIONE</button>
             </div>
             <div id="zsOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
+            <div style="margin-top:14px;border-top:1px dashed var(--line);padding-top:10px;">
+              <div style="font-weight:700;color:var(--gold);margin-bottom:4px;">🌍 TEST SU MOLTI TITOLI</div>
+              <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">Applica le stesse impostazioni di sopra (finestra, soglia, uscita, stop, direzioni, filtro) a ogni titolo della lista, somma tutte le operazioni e le divide in due metà nel tempo: la prima per scoprire, la seconda per verificare. I titoli sono scaricati uno alla volta: servono alcuni minuti. Modifica pure la lista (tickers separati da virgola o a capo).</div>
+              <textarea id="zsList" rows="4" style="width:100%;font-size:11px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, NFLX, AVGO, JPM, BAC, V, MA, UNH, JNJ, PFE, PG, KO, PEP, WMT, COST, HD, MCD, NKE, DIS, XOM, CVX, CAT, BA, INTC, CSCO, ENI.MI, ISP.MI, UCG.MI, ENEL.MI, STLAM.MI, RACE.MI, G.MI, LDO.MI, TRN.MI, PRY.MI</textarea>
+              <div style="margin:6px 0;"><label style="font-size:11px;">Regola: <select id="zsMultiRule"><option value="brk" selected>Incrocio (entra nella direzione)</option><option value="rev">Rientro (entra contro)</option></select></label> <button class="btn primary" onclick="runZSMulti()">▶ TESTA TUTTI I TITOLI</button> <button class="btn" onclick="window._zsStop=true">⏹ Ferma</button></div>
+              <div id="zsMultiOut" style="display:none;font-size:11px;line-height:1.55;"></div>
+            </div>
           </div>
         <div data-owner-only style="margin:10px 0;border:1px solid rgba(255,159,28,0.4);border-radius:8px;padding:10px 12px;background:rgba(255,159,28,0.04);">
           <div class="panel-title">🚀 STRATEGIA POC + PATTERN / Z-SCORE (simulazione sul titolo) <span style="font-weight:400;color:var(--dim);font-size:10px;">· spostata dal Grafico · le frecce compaiono sul tab Grafico</span></div>
@@ -8740,7 +8750,9 @@ let zsEqChart=null;
 function zsRun(D,o){
   const {dates,O,H,L,C}=D, n=C.length, z=computeRegressionZ(C,o.W), atr=calcATR(H,L,C,14);
   const cutoff=o.years>=99?0:(dates[n-1].getTime()-o.years*365.25*864e5);
-  let s0=0; while(s0<n&&(dates[s0].getTime()<cutoff||z[s0]==null||atr[s0]==null)) s0++;
+  const sma=o.trend==="sma200"?smaSeriesCalc(C,200):null, dirs=o.dirs||"both";
+  const allow=(dir,i)=>(dirs==="both"||(dirs==="long"&&dir>0)||(dirs==="short"&&dir<0))&&(!sma||(sma[i]!=null&&(dir>0?C[i]>sma[i]:C[i]<sma[i])));
+  let s0=0; while(s0<n&&(dates[s0].getTime()<cutoff||z[s0]==null||atr[s0]==null||(sma&&sma[s0]==null))) s0++;
   if(n-s0<120) return null;
   const trades=[]; let cap=o.cap, pos=null, pending=null; const eq=[]; const eqDates=[];
   const crossDown=i=>z[i-1]!=null&&z[i-1]>=-o.thr&&z[i]<-o.thr, crossUp=i=>z[i-1]!=null&&z[i-1]<=o.thr&&z[i]>o.thr;
@@ -8752,11 +8764,13 @@ function zsRun(D,o){
     if(pending){
       if(pending.t==="exit"&&pos) close(i,O[i],pending.r);
       else if(pending.t==="enter"&&!pos){ const entry=O[i], at=atr[i-1], stop=pending.dir>0?entry-o.stopK*at:entry+o.stopK*at, dist=Math.abs(entry-stop);
-        if(dist>0){ const risk=cap*o.risk/100; let sh=Math.min(risk/dist,cap/entry); if(sh>0) pos={dir:pending.dir,i,entry,stop,shares:sh,risk:sh*dist}; } }
+        if(dist>0){ const risk=cap*o.risk/100; let sh=Math.min(risk/dist,cap/entry); if(sh>0) pos={dir:pending.dir,i,entry,stop,stop0:stop,shares:sh,risk:sh*dist}; } }
       pending=null;
     }
     // 2) stop intraday
-    if(pos){ if(pos.dir>0&&L[i]<=pos.stop) close(i,Math.min(O[i],pos.stop),"STOP"); else if(pos.dir<0&&H[i]>=pos.stop) close(i,Math.max(O[i],pos.stop),"STOP"); }
+    if(pos){ const rs=pos.stop===pos.stop0?"STOP":"trailing"; if(pos.dir>0&&L[i]<=pos.stop) close(i,Math.min(O[i],pos.stop),rs); else if(pos.dir<0&&H[i]>=pos.stop) close(i,Math.max(O[i],pos.stop),rs); }
+    // trailing: lo stop segue il massimo (Long) o il minimo (Short) a K×ATR; vale dalla seduta successiva
+    if(pos&&o.exit==="trail"&&atr[i]!=null){ const k=o.trailK||3; if(pos.dir>0) pos.stop=Math.max(pos.stop,H[i]-k*atr[i]); else pos.stop=Math.min(pos.stop,L[i]+k*atr[i]); }
     // 3) equity (mark to market)
     eq.push(pos?cap+pos.dir*(C[i]-pos.entry)*pos.shares:cap); eqDates.push(dates[i]);
     // 4) segnali alla chiusura → ordini per l'apertura successiva
@@ -8768,8 +8782,10 @@ function zsRun(D,o){
       else if(o.exit==="opp"&&((pos.dir>0&&z[i]>=o.thr)||(pos.dir<0&&z[i]<=-o.thr))&&o.mode==="rev") pending={t:"exit",r:"banda opposta"};
       else if(o.exit==="time"&&h>=20) pending={t:"exit",r:"20 candele"};
     } else {
-      if(o.mode==="brk"){ if(crossUp(i)) pending={t:"enter",dir:1}; else if(crossDown(i)) pending={t:"enter",dir:-1}; }
-      else { if(backIn_fromLow(i)) pending={t:"enter",dir:1}; else if(backIn_fromHigh(i)) pending={t:"enter",dir:-1}; }
+      let sig=0;
+      if(o.mode==="brk"){ if(crossUp(i)) sig=1; else if(crossDown(i)) sig=-1; }
+      else { if(backIn_fromLow(i)) sig=1; else if(backIn_fromHigh(i)) sig=-1; }
+      if(sig&&allow(sig,i)) pending={t:"enter",dir:sig};
     }
   }
   if(pos) close(n-1,C[n-1],"aperta (chiusa a fine dati)");
@@ -8780,17 +8796,22 @@ function zsRun(D,o){
   const gp=wins.reduce((x,t)=>x+t.pnl,0), gl=-losses.reduce((x,t)=>x+t.pnl,0);
   let peak=-Infinity,mdd=0; eq.forEach(v=>{ if(v>peak) peak=v; const d=(v/peak-1)*100; if(d<mdd) mdd=d; });
   const years=(dates[n-1]-dates[s0])/(365.25*864e5);
-  const bh=(C[n-1]/C[s0]-1)*100, tot=(cap/o.cap-1)*100;
+  const bh=(C[n-1]/C[s0]-1)*100, tot=(cap/o.cap-1)*100, real=trades.filter(t=>String(t.reason).indexOf("aperta")!==0).reduce((x,t)=>x+t.pnl,0)/o.cap*100;
   const inMkt=trades.reduce((x,t)=>x+t.bars,0)/(n-s0)*100;
-  return {trades,N,win:N?wins.length/N*100:null,avgWin:mean(wins.map(t=>t.ret)),avgLoss:mean(losses.map(t=>t.ret)),pf:gl>0?gp/gl:null,mu,tstat,tot,cagr:years>0?(Math.pow(cap/o.cap,1/years)-1)*100:null,mdd,bh,inMkt,eq,eqDates,final:cap,from:dates[s0],to:dates[n-1],
+  return {trades,N,win:N?wins.length/N*100:null,avgWin:mean(wins.map(t=>t.ret)),avgLoss:mean(losses.map(t=>t.ret)),pf:gl>0?gp/gl:null,mu,tstat,tot,real,cagr:years>0?(Math.pow(cap/o.cap,1/years)-1)*100:null,mdd,bh,inMkt,eq,eqDates,final:cap,from:dates[s0],to:dates[n-1],
     zNow:z[n-1],lastCross:(()=>{ for(let i=n-1;i>s0;i--){ if(crossDown(i)) return {d:dates[i],type:"sotto −"+o.thr,ago:n-1-i}; if(crossUp(i)) return {d:dates[i],type:"sopra +"+o.thr,ago:n-1-i}; } return null; })(),
     pending:pending, open:pos};
+}
+function zsDirTable(A,B){
+  const st=(r,d)=>{ const q=r.trades.filter(t=>t.dir===d), n=q.length, w=q.filter(t=>t.pnl>0).length, R=q.reduce((x,t)=>x+(t.R||0),0), pnl=q.reduce((x,t)=>x+t.pnl,0); return {n,w,R,pnl}; };
+  const row=(lab,r)=>[1,-1].map(d=>{ const x=st(r,d); return `<tr><td style="text-align:left;">${lab}</td><td>${d>0?"Long":"Short"}</td><td>${x.n}</td><td>${x.n?Math.round(x.w/x.n*100)+"%":"--"}</td><td>${x.R>=0?"+":""}${x.R.toFixed(2)} R</td><td>${x.pnl>=0?"+":""}${x.pnl.toFixed(0)} $</td></tr>`; }).join("");
+  return `<div style="margin-top:8px;"><b>Per direzione</b> <span style="color:var(--dim);">(l'eventuale operazione aperta è inclusa)</span><table style="margin-top:4px;"><tr><th style="text-align:left;">Regola</th><th>Lato</th><th>Operazioni</th><th>Vincenti</th><th>R totale</th><th>PnL</th></tr>${row("Incrocio",A)}${row("Rientro",B)}</table></div>`;
 }
 window.runZScoreSim=async function(){
   const box=el("zsOut"); box.style.display="block";
   if(!STOCK){ box.innerHTML="⚠️ Analizza prima un titolo nel tab Grafico."; return; }
   box.innerHTML="⏳ Simulazione in corso…"; await new Promise(r=>setTimeout(r,30));
-  const base={W:parseInt(el("zsW").value)||50,thr:parseFloat(el("zsThr").value)||2,years:parseInt(el("zsYears").value)||3,exit:el("zsExit").value,stopK:parseFloat(el("zsStop").value)||2,cap:parseFloat(el("zsCap").value)||10000,risk:parseFloat(el("zsRisk").value)||1,cost:(parseFloat(el("zsCost").value)||0)/100};
+  const base={W:parseInt(el("zsW").value)||50,thr:parseFloat(el("zsThr").value)||2,years:parseInt(el("zsYears").value)||3,exit:el("zsExit").value,trailK:parseFloat(el("zsTrailK").value)||3,dirs:el("zsDirs").value,trend:el("zsTrend").value,stopK:parseFloat(el("zsStop").value)||2,cap:parseFloat(el("zsCap").value)||10000,risk:parseFloat(el("zsRisk").value)||1,cost:(parseFloat(el("zsCost").value)||0)/100};
   const D={dates:STOCK.dates,O:STOCK.opens,H:STOCK.highs,L:STOCK.lows,C:STOCK.closes};
   let A,B; try{ A=zsRun(D,Object.assign({mode:"brk"},base)); B=zsRun(D,Object.assign({mode:"rev"},base)); }catch(e){ box.innerHTML="❌ Errore: "+e.message; console.error(e); return; }
   if(!A||!B){ box.innerHTML="⚠️ Storico insufficiente per questa finestra e questo periodo."; return; }
@@ -8805,6 +8826,8 @@ window.runZScoreSim=async function(){
   box.innerHTML=`<div style="border:1px solid rgba(79,163,255,0.4);border-radius:8px;padding:10px 12px;">
     <b style="color:var(--gold);">Risultati su ${STOCK.ticker}</b> · periodo ${dfmt(A.from)} → ${dfmt(A.to)} · finestra ${base.W}, soglia ±${base.thr}, stop ${base.stopK}×ATR, rischio ${base.risk}% per operazione, costi ${(base.cost*100).toFixed(2)}% per lato · <b>buy &amp; hold nello stesso periodo: ${P(A.bh)}</b>
     <div style="overflow:auto;margin-top:6px;"><table><tr><th style="text-align:left;">Regola</th><th>Operazioni</th><th>Vincenti</th><th>Media vinc. / perd.</th><th>Profit factor</th><th>Rend. medio per operazione</th><th>Rend. totale</th><th>Max drawdown</th><th>Verdetto</th></tr>${row("Incrocio (entra nella direzione)",A)}${row("Rientro (entra contro)",B)}</table></div>
+    <div style="margin-top:6px;color:var(--dim);">Rendimento <b>realizzato</b> (senza l'eventuale operazione ancora aperta): Incrocio <b>${P(A.real)}</b> · Rientro <b>${P(B.real)}</b>. ${base.dirs!=="both"?"Direzioni: "+(base.dirs==="long"?"solo Long":"solo Short")+". ":""}${base.trend==="sma200"?"Filtro trend SMA200 attivo. ":""}${base.exit==="trail"?"Uscita con trailing stop a "+base.trailK+"×ATR. ":""}</div>
+    ${zsDirTable(A,B)}
     <div style="margin-top:8px;"><b>🎯 Operare adesso</b><br>${liveMsg("Incrocio",A)}<br>${liveMsg("Rientro",B)}</div>
     <div style="margin-top:8px;">
       <label style="font-size:11px;">Mostra operazioni ed equity della regola: <select id="zsShow" onchange="zsShow()"><option value="brk">Incrocio</option><option value="rev">Rientro</option></select></label>
@@ -8824,6 +8847,47 @@ window.zsShow=function(){
   const step=Math.max(1,Math.floor(r.eq.length/400));
   const lab=[],val=[]; for(let i=0;i<r.eq.length;i+=step){ lab.push(dfmt(r.eqDates[i])); val.push(+r.eq[i].toFixed(2)); }
   zsEqChart=new Chart(cv.getContext("2d"),{type:"line",data:{labels:lab,datasets:[{label:"Capitale ($)",data:val,borderColor:"#4fa3ff",backgroundColor:"rgba(79,163,255,0.1)",pointRadius:0,borderWidth:1.5,fill:true}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:"#eef1f7",font:{size:9}}}},scales:{x:{ticks:{color:"#7d8aa3",font:{size:9},maxTicksLimit:8},grid:{color:"#1e2d45"}},y:{ticks:{color:"#7d8aa3",font:{size:9}},grid:{color:"#1e2d45"}}}}});
+};
+// ── TEST SU MOLTI TITOLI ─────────────────────────────────────────────
+window.runZSMulti=async function(){
+  const box=el("zsMultiOut"); box.style.display="block"; window._zsStop=false;
+  const list=[...new Set(el("zsList").value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))];
+  if(!list.length){ box.innerHTML="⚠️ Lista vuota."; return; }
+  const o={mode:el("zsMultiRule").value,W:parseInt(el("zsW").value)||50,thr:parseFloat(el("zsThr").value)||2,years:parseInt(el("zsYears").value)||3,exit:el("zsExit").value,trailK:parseFloat(el("zsTrailK").value)||3,dirs:el("zsDirs").value,trend:el("zsTrend").value,stopK:parseFloat(el("zsStop").value)||2,cap:parseFloat(el("zsCap").value)||10000,risk:parseFloat(el("zsRisk").value)||1,cost:(parseFloat(el("zsCost").value)||0)/100};
+  const per=[], fails=[], all=[]; let done=0;
+  const p2=Math.floor(Date.now()/1000), p1=o.years>=99?0:p2-Math.ceil((o.years+1.2)*365.25*86400);
+  for(const tk of list){
+    if(window._zsStop) break;
+    box.innerHTML=`⏳ ${done}/${list.length} titoli… (${tk})`;
+    try{
+      const parsed=parseYahooResult(await fetchYahoo(tk,"max","1d",p1,p2));
+      const D={dates:parsed.dates,O:parsed.opens,H:parsed.highs,L:parsed.lows,C:parsed.closes};
+      const r=zsRun(D,o); if(!r){ fails.push(tk+" (storico corto)"); }
+      else { per.push({tk,r}); r.trades.forEach(t=>all.push(Object.assign({tk},t))); }
+    }catch(e){ fails.push(tk+" ("+(e.message||"errore")+")"); }
+    done++; await new Promise(r=>setTimeout(r,120));
+  }
+  if(!per.length){ box.innerHTML="❌ Nessun titolo scaricato. "+fails.join(", "); return; }
+  const P=(v,d=1)=>v==null?"--":(v>=0?"+":"")+v.toFixed(d)+"%", F=(v,d=2)=>v==null?"--":v.toFixed(d);
+  const stat=a=>{ const n=a.length; if(!n) return {n:0}; const rets=a.map(t=>t.ret), mu=rets.reduce((x,y)=>x+y,0)/n, sd=n>1?Math.sqrt(rets.reduce((x,y)=>x+(y-mu)*(y-mu),0)/(n-1)):null; const w=a.filter(t=>t.pnl>0), l=a.filter(t=>t.pnl<=0); const gp=w.reduce((x,t)=>x+t.pnl,0), gl=-l.reduce((x,t)=>x+t.pnl,0); const Rs=a.filter(t=>t.R!=null).map(t=>t.R); return {n,win:w.length/n*100,mu,t:sd>0?mu/(sd/Math.sqrt(n)):null,pf:gl>0?gp/gl:null,R:Rs.length?Rs.reduce((x,y)=>x+y,0)/Rs.length:null}; };
+  all.sort((a,b)=>a.inD-b.inD); const half=Math.floor(all.length/2), h1=all.slice(0,half), h2=all.slice(half);
+  const S=stat(all), S1=stat(h1), S2=stat(h2), SL=stat(all.filter(t=>t.dir>0)), SS=stat(all.filter(t=>t.dir<0));
+  const dfmt=d=>d.toLocaleDateString("it-IT");
+  const line=(lab,x)=>`<tr><td style="text-align:left;"><b>${lab}</b></td><td>${x.n}</td><td>${x.n?F(x.win,0)+"%":"--"}</td><td>${P(x.mu,2)} <span style="color:var(--dim);">(t ${F(x.t)})</span></td><td>${F(x.R)}</td><td>${F(x.pf)}</td></tr>`;
+  const thrT=2.24;
+  const ok=S.n>=100&&S.t!=null&&S.t>=thrT&&S2.n>=30&&S2.mu>0&&S2.t!=null&&S2.t>0;
+  const verdict=S.n<100?"❔ campione ancora piccolo (meno di 100 operazioni in totale)":(ok?"✅ vantaggio statistico sia sull'insieme sia nella seconda metà (verifica)":"❌ nessun vantaggio dimostrato (insieme e/o seconda metà non convincono)");
+  const avgTot=per.reduce((x,p)=>x+p.r.tot,0)/per.length, avgBh=per.reduce((x,p)=>x+p.r.bh,0)/per.length, avgMdd=per.reduce((x,p)=>x+p.r.mdd,0)/per.length;
+  const pos=per.filter(p=>p.r.real>0).length;
+  const rows=per.slice().sort((a,b)=>b.r.real-a.r.real).map(p=>`<tr><td style="text-align:left;">${p.tk}</td><td>${p.r.N}</td><td>${p.r.win==null?"--":F(p.r.win,0)+"%"}</td><td>${P(p.r.real)}</td><td>${P(p.r.tot)}</td><td>${P(p.r.bh)}</td><td>${P(p.r.mdd)}</td></tr>`).join("");
+  box.innerHTML=`<div style="border:1px solid rgba(79,163,255,0.4);border-radius:8px;padding:10px 12px;">
+    <b style="color:var(--gold);">${per.length} titoli</b>${window._zsStop?" (interrotto)":""} · regola <b>${o.mode==="brk"?"Incrocio":"Rientro"}</b> · finestra ${o.W}, soglia ±${o.thr}, uscita ${o.exit==="trail"?"trailing "+o.trailK+"×ATR":el("zsExit").selectedOptions[0].text}, stop ${o.stopK}×ATR, ${o.dirs==="both"?"Long e Short":o.dirs==="long"?"solo Long":"solo Short"}, ${o.trend==="sma200"?"filtro SMA200":"senza filtro di trend"}, ultimi ${o.years>=99?"tutti gli":o.years} anni, costi ${(o.cost*100).toFixed(2)}% per lato.
+    <div style="overflow:auto;margin-top:6px;"><table><tr><th style="text-align:left;"></th><th>Operazioni</th><th>Vincenti</th><th>Rend. medio per operazione</th><th>R medio</th><th>Profit factor</th></tr>
+      ${line("Tutte le operazioni",S)}${line("Prima metà (scoperta) fino al "+(h1.length?dfmt(h1[h1.length-1].inD):"--"),S1)}${line("Seconda metà (verifica) dal "+(h2.length?dfmt(h2[0].inD):"--"),S2)}${line("Solo Long",SL)}${line("Solo Short",SS)}</table></div>
+    <div style="margin-top:8px;"><b>Verdetto: ${verdict}</b><br>Titoli con rendimento realizzato positivo: <b>${pos}/${per.length}</b> · rendimento medio per titolo <b>${P(avgTot)}</b> contro buy &amp; hold medio <b>${P(avgBh)}</b> · max drawdown medio della strategia <b>${P(avgMdd)}</b>.</div>
+    <div style="overflow:auto;max-height:340px;margin-top:8px;"><table><tr><th style="text-align:left;">Titolo</th><th>Operazioni</th><th>Vincenti</th><th>Realizzato</th><th>Totale</th><th>Buy &amp; hold</th><th>Max DD</th></tr>${rows}</table></div>
+    ${fails.length?`<div style="color:#ff9f1c;margin-top:6px;">Non analizzati: ${fails.join(", ")}</div>`:""}
+    <div style="color:var(--dim);margin-top:8px;">Come leggerlo: le operazioni di titoli diversi nello stesso periodo non sono del tutto indipendenti (il mercato si muove insieme), quindi il t-statistico è un po' ottimistico. La lista è composta da titoli noti e ancora quotati, cioè già sopravvissuti: questo favorisce le strategie long. Ogni prova con impostazioni diverse aumenta il rischio di trovare un risultato buono per caso: conta la seconda metà, non la prima. Risultati passati non garantiscono quelli futuri. Non è un consiglio di investimento.</div></div>`;
 };
 // ── OPZIONI: livelli da call e put (Max Pain, muri, gamma exposure, movimento atteso) ──
 window._opt=null;
