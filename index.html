@@ -11766,10 +11766,16 @@ function drawBtChartPanel(boxId,S,R,title){
   const s50=mkSma(50,"#4fa3ff"), s200=mkSma(200,"#c084fc");
   const lineSer=col=>c1.addLineSeries({color:col,lineWidth:1,lineStyle:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
   const stopSer=lineSer("#ff6b6b"), tpSer=lineSer("#00d4b8");
-  const stopD=[], tpD=[];
-  T.forEach(t=>{ const a=ds[t.entryIdx]; let b=ds[t.exitIdx]; if(b<=a) b=a+3600;
-    if(t.stop0!=null){ stopD.push({time:a,value:t.stop0},{time:b,value:t.stop0},{time:b+43200}); }
-    if(t.target!=null){ tpD.push({time:a,value:t.target},{time:b,value:t.target},{time:b+43200}); } });
+  // le linee stop/target usano SOLO tempi di candele reali (nessun punto extra), altrimenti l'asse del prezzo
+  // avrebbe più indici degli altri pannelli e la sincronizzazione scivolerebbe; l'interruzione tra un trade e l'altro
+  // è una "whitespace" sulla candela successiva all'uscita (se libera).
+  const stopD=[], tpD=[], uS=new Set(), uT=new Set();
+  const addPt=(arr,used,t,v)=>{ if(used.has(t)) return; used.add(t); arr.push(v==null?{time:t}:{time:t,value:v}); };
+  T.forEach(t=>{ const a=ds[t.entryIdx], b=ds[t.exitIdx];
+    if(t.stop0!=null){ addPt(stopD,uS,a,t.stop0); addPt(stopD,uS,b,t.stop0); }
+    if(t.target!=null){ addPt(tpD,uT,a,t.target); addPt(tpD,uT,b,t.target); } });
+  T.forEach(t=>{ const b=ds[t.exitIdx], nb=ds[Math.min(n-1,t.exitIdx+1)]; if(nb>b){ if(t.stop0!=null) addPt(stopD,uS,nb,null); if(t.target!=null) addPt(tpD,uT,nb,null); } });
+  stopD.sort((x,y)=>x.time-y.time); tpD.sort((x,y)=>x.time-y.time);
   // markers
   const mk=[];
   T.forEach((t,k)=>{
