@@ -11629,10 +11629,11 @@ function avpProfile(S,a,b,bins,hl){
 //  mode "A": profilo dall'ancoraggio fino alla barra i (si aggiorna ogni giorno), per gli ultimi LV.keep ancoraggi.
 //  mode "B": profilo "congelato" tra due ancoraggi consecutivi (una gamba); il suo POC/VAH/VAL resta come livello fino al primo
 //            ritest da parte del prezzo (poi la linea si ferma). Ultima gamba = in corso. Gamba nota solo dopo l'ancoraggio successivo.
-function avpLines(S,i,mode,hl){
+function avpLines(S,i,mode,hl,keep){
+  keep=keep||LV.keep;
   const A=zAnchors(S,i), out=[], push=(P,a,b,state,s)=>{ [["POC",P.poc],["VAH",P.vah],["VAL",P.val]].forEach(([k,p])=>out.push({k,p,a,b,s,state,share:k==="POC"?P.pocShare:null,val:P.val,vah:P.vah,poc:P.poc})); };
   if(mode==="B"){
-    const L=A.slice(-(LV.keep+1));
+    const L=A.slice(-(keep+1));
     L.forEach((an,ix)=>{ const nx=L[ix+1], e=nx?nx.i-1:i; if(e-an.i<LV.minBars) return;
       const P=avpProfile(S,an.i,e,LV.bins,hl); if(!P) return;
       if(!nx){ push(P,an.i,i,"in corso",an.s); return; }
@@ -11681,9 +11682,12 @@ window.btDrawLevels=function(boxId,idx){
   const on=s=>{ const c=el(boxId+"_"+s); return c&&c.checked; }, tb=el(boxId+"_lvtab"); g.lvIdx=idx; if(tb) tb.innerHTML=""; if(!on("lv2")) return;
   const S=g.S, px=S.closes[idx], cur=S.currency||"", d=fmtBtDate(S.dates[idx]), ds=g.ds;
   const msel=el(boxId+"_lvm"), mode=msel?msel.value:"A", hl=on("lvr")?60:0;
-  const L=avpLines(S,idx,mode,hl), colA=s=>s>0?"#2dd4bf":"#fb923c";
-  L.forEach(l=>{ if(!(l.b>l.a)) return;
-    const ser=g.c1.addLineSeries({color:colA(l.s),lineWidth:l.k==="POC"?2:1,lineStyle:l.k==="POC"?0:3,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:l.k==="POC"?(l.s>0?"POC Z+":"POC Z−"):""});
+  const colA=s=>s>0?"#2dd4bf":"#fb923c";
+  // modo "S" (storico): tutte le gambe di tutta la storia, solo POC; la tabella mostra quelli noti alla data selezionata
+  const Lall=mode==="S"?avpLines(S,g.n-1,"B",hl,100000).filter(l=>l.k==="POC"):null;
+  const L=mode==="S"?avpLines(S,idx,"B",hl):avpLines(S,idx,mode,hl);
+  (Lall||L).forEach(l=>{ if(!(l.b>l.a)) return;
+    const ser=g.c1.addLineSeries({color:colA(l.s),lineWidth:Lall?1:(l.k==="POC"?2:1),lineStyle:l.k==="POC"?0:3,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:(!Lall&&l.k==="POC")?(l.s>0?"POC Z+":"POC Z−"):""});
     ser.setData([{time:ds[l.a],value:l.p},{time:ds[l.b],value:l.p}]); g.lvSeries.push(ser); });
   let P=[];
   if(on("lvp")){ P=levelsV2(S,idx).filter(z=>Math.abs(z.p/px-1)<=0.3&&z.w>=2);
@@ -11694,7 +11698,7 @@ window.btDrawLevels=function(boxId,idx){
     const rows=Object.keys(by).map(Number).sort((a,b)=>b-a).map(a=>{ const q=by[a], poc=q.find(x=>x.k==="POC"), v=q.find(x=>x.k==="VAL"), h=q.find(x=>x.k==="VAH"); if(!poc) return "";
       const dist=(poc.p/px-1)*100, pos=poc.p>px?"sopra":"sotto", c=colA(poc.s);
       return `<tr><td>${fmtBtDate(S.dates[a])}</td><td style="color:${c};font-weight:700;">${poc.s>0?"Z+ (chiusura > +2)":"Z− (chiusura < −2)"}</td><td style="font-weight:700;color:${c};">${poc.p.toFixed(2)}</td><td>${v.p.toFixed(2)} – ${h.p.toFixed(2)}</td><td>${poc.share!=null?(poc.share*100).toFixed(1)+"%":"—"}</td><td>${poc.state}</td><td>${dist>=0?"+":""}${dist.toFixed(1)}% (${pos})</td></tr>`; }).join("");
-    tb.innerHTML=`<div style="font-size:11px;margin:8px 0 4px;color:var(--txt);">🧭 Profili di volume ancorati — noti al ${d} (prezzo ${cur} ${px.toFixed(2)}) · metodo ${mode==="B"?"B (gamba congelata, POC “nudo” finché non ritestato)":"A (dall’ancoraggio a oggi)"}${hl?" · peso recente":""}</div>
+    tb.innerHTML=`<div style="font-size:11px;margin:8px 0 4px;color:var(--txt);">🧭 Profili di volume ancorati — noti al ${d} (prezzo ${cur} ${px.toFixed(2)}) · metodo ${mode==="A"?"A (dall’ancoraggio a oggi)":"B (gamba congelata, POC “nudo” finché non ritestato)"}${mode==="S"?" · nel grafico: tutta la storia, qui solo i livelli noti a questa data":""}${hl?" · peso recente":""}</div>
       ${rows?`<table style="font-size:10px;"><tr><th>Parte dalla candela</th><th>Tipo</th><th>POC</th><th>Area di valore (VAL–VAH)</th><th>Volume nel POC</th><th>Stato</th><th>Distanza dal prezzo</th></tr>${rows}</table>`:`<div style="font-size:10px;color:var(--dim);">Nessun ancoraggio valido a questa data.</div>`}`; }
 };
 
@@ -11738,20 +11742,22 @@ function drawBtChartPanel(boxId,S,R,title){
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma200")}" checked onchange="btToggle('${boxId}')"> SMA 200</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv")}" checked onchange="btToggle('${boxId}')"> Stop/Target</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv2")}" checked onchange="btToggle('${boxId}')"> Livelli volume</label>
-      <select id="${id("lvm")}" onchange="btToggle('${boxId}')" style="font-size:10px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:4px;"><option value="A">Metodo A: ancoraggio→oggi</option><option value="B">Metodo B: gamba congelata</option></select>
+      <select id="${id("lvm")}" onchange="btToggle('${boxId}')" style="font-size:10px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:4px;"><option value="S">Storico: tutte le gambe (B)</option><option value="A">Metodo A: ancoraggio→oggi</option><option value="B">Metodo B: gamba congelata</option></select>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lvr")}" onchange="btToggle('${boxId}')"> Peso recente</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lvp")}" onchange="btToggle('${boxId}')"> Pivot W/M</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("anc")}" checked onchange="btToggle('${boxId}')"> Ancoraggi Z</label>
     </div>
     <div style="font-size:10px;color:var(--dim);margin-bottom:6px;">▲/▼ ingresso (numero = punteggio) · ● uscita (TP = target, SL = stop, TR = trailing in profitto, BE = stop trailing/breakeven in perdita o pareggio) · linea rossa = stop iniziale · linea verde = target · <span style="color:#2dd4bf;">verde-acqua = profilo ancorato a una candela Z+</span>, <span style="color:#fb923c;">arancione = Z−</span>: linea piena = POC (prezzo col volume massimo), tratteggiate = bordi area di valore VAL/VAH; ogni linea parte dalla candela di ancoraggio · con “Pivot W/M”: <span style="color:#fbbf24;">giallo = settimanale</span>, <span style="color:#e5e7eb;">bianco = mensile</span>, <span style="color:#f472b6;">rosa = congestione</span> · Z+/Z− = candela di ancoraggio (chiusura con Z oltre ±2) · sotto: punteggio 0-100 con la soglia gialla.</div>
     <div id="${id("p")}" style="height:380px;"></div>
+    <div style="font-size:10px;color:var(--dim);margin-top:4px;">Z-score (regressione log, finestra ${LV.zW}) · le linee a ±2 sono le soglie · ● = candela di ancoraggio del profilo di volume</div>
+    <div id="${id("z")}" style="height:110px;margin-top:2px;"></div>
     <div id="${id("s")}" style="height:130px;margin-top:2px;"></div>
     <div style="font-size:11px;margin:8px 0;color:var(--txt);">🔎 ${diag}</div>
     ${roomHtml}
     <div id="${id("info")}" style="font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);">Clicca su un trade nel grafico o nella tabella sotto per vedere perché è entrato e come è andata.</div>
     <div id="${id("lvtab")}" style="overflow-x:auto;"></div>`;
   const opt=h=>({width:box.clientWidth||800,height:h,layout:{background:{color:"#111827"},textColor:"#7d8aa3"},grid:{vertLines:{color:"#1e2d45"},horzLines:{color:"#1e2d45"}},timeScale:{borderColor:"#1e2d45",timeVisible:false},rightPriceScale:{borderColor:"#1e2d45"}});
-  const c1=LightweightCharts.createChart(el(id("p")),opt(380)), c2=LightweightCharts.createChart(el(id("s")),opt(130));
+  const c1=LightweightCharts.createChart(el(id("p")),opt(380)), c2=LightweightCharts.createChart(el(id("s")),opt(130)), c3=LightweightCharts.createChart(el(id("z")),opt(110));
   const cs=c1.addCandlestickSeries({upColor:"#00d4b8",downColor:"#ff6b6b",borderUpColor:"#00d4b8",borderDownColor:"#ff6b6b",wickUpColor:"#00d4b8",wickDownColor:"#ff6b6b"});
   const cd=[]; for(let i=0;i<n;i++){ if(S.opens[i]!=null&&S.closes[i]!=null) cd.push({time:ds[i],open:S.opens[i],high:S.highs[i],low:S.lows[i],close:S.closes[i]}); }
   cs.setData(cd);
@@ -11783,15 +11789,21 @@ function drawBtChartPanel(boxId,S,R,title){
   sc.createPriceLine({price:R.threshold,color:"#ffd23f",lineStyle:2,lineWidth:1,axisLabelVisible:true,title:"soglia"});
   const sm=[]; T.forEach(t=>{ if(t.entryIdx>0) sm.push({time:ds[t.entryIdx-1],position:"inBar",shape:"circle",color:"#00d4b8"}); });
   sm.sort((a,b)=>a.time-b.time); sc.setMarkers(sm);
+  // pannello Z-score: stessa griglia temporale, linee ±2, ancoraggi evidenziati
+  let zA=[]; try{ zA=zAnchors(S,n-1); }catch(e){}
+  try{ const zz=computeRegressionZ(S.closes,LV.zW), zs=c3.addLineSeries({color:"#c084fc",lineWidth:1,priceLineVisible:false,lastValueVisible:true});
+    zs.setData(cd.map(x=>{ const k=ds.indexOf(x.time); const v=k>=0?zz[k]:null; return v!=null?{time:x.time,value:v}:{time:x.time}; }));
+    [[2,"#ff6b6b","+2"],[-2,"#00d4b8","−2"],[0,"#4b5b78",""]].forEach(([v,c,t])=>zs.createPriceLine({price:v,color:c,lineStyle:2,lineWidth:1,axisLabelVisible:!!t,title:t}));
+    zs.setMarkers(zA.map(a=>({time:ds[a.i],position:a.s>0?"aboveBar":"belowBar",shape:"circle",color:a.s>0?"#ff6b6b":"#00d4b8",text:""})).sort((a,b)=>a.time-b.time)); }catch(e){ console.error("zpanel",e); }
   let anch=[]; try{ anch=zAnchors(S,n-1).map(a=>({time:ds[a.i],position:a.s>0?"aboveBar":"belowBar",shape:"square",color:a.s>0?"#ff6b6b":"#00d4b8",text:a.s>0?"Z+":"Z−"})); }catch(e){ console.error("anchors",e); }
-  const reg={c1,c2,cs,s50,s200,stopSer,tpSer,stopD,tpD,ds,n,R,S,T,boxId,warm:R.warmup||0,mkBase:mk,anch};
+  const reg={c1,c2,c3,cs,s50,s200,stopSer,tpSer,stopD,tpD,ds,n,R,S,T,boxId,warm:R.warmup||0,mkBase:mk,anch};
   window._btCh[boxId]=reg;
   btToggle(boxId);
   // sincronizza i due grafici
   let lock=false;
   const sync=to=>r=>{ if(!r||lock) return; lock=true; try{ to.timeScale().setVisibleLogicalRange(r); }catch(e){} lock=false; };
-  c1.timeScale().subscribeVisibleLogicalRangeChange(sync(c2));
-  c2.timeScale().subscribeVisibleLogicalRangeChange(sync(c1));
+  const all=[c1,c2,c3];
+  all.forEach(a=>a.timeScale().subscribeVisibleLogicalRangeChange(r=>all.filter(b=>b!==a).forEach(b=>sync(b)(r))));
   c1.subscribeClick(p=>{ if(!p||p.time==null) return; const t=p.time;
     let k=T.findIndex(x=>ds[x.entryIdx]<=t&&t<=ds[x.exitIdx]+86400);
     if(k<0){ let best=1e18; T.forEach((x,j)=>{ const d=Math.min(Math.abs(ds[x.entryIdx]-t),Math.abs(ds[x.exitIdx]-t)); if(d<best){best=d;k=j;} }); if(best>20*86400) return; }
@@ -11824,7 +11836,7 @@ window.btShowTrade=function(boxId,k){
   try{ g.c1.timeScale().setVisibleRange({from:a-70*86400,to:b+40*86400}); }catch(e){}
 };
 window.btFocusTrade=function(boxId,k){ btShowTrade(boxId,k); const b=el(boxId); if(b) b.scrollIntoView({behavior:"smooth",block:"start"}); };
-window.btResizeAll=function(){ Object.values(window._btCh).forEach(g=>{ const w=el(g.boxId).clientWidth; if(w>0){ try{g.c1.applyOptions({width:w});g.c2.applyOptions({width:w});}catch(e){} } }); };
+window.btResizeAll=function(){ Object.values(window._btCh).forEach(g=>{ const w=el(g.boxId).clientWidth; if(w>0){ try{g.c1.applyOptions({width:w});g.c2.applyOptions({width:w});g.c3&&g.c3.applyOptions({width:w});}catch(e){} } }); };
 window.addEventListener("resize",()=>{ try{ btResizeAll(); }catch(e){} });
 window.showCmpChart=function(id){
   const L=LAST_STRATEGY_COMPARE; if(!L||!STOCK||L.ticker!==STOCK.ticker) return;
