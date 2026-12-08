@@ -15,7 +15,7 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 :root{--bg:#070d1a;--panel:#111827;--panel2:#1a2030;--line:#1e2d45;--txt:#eef1f7;--dim:#7d8aa3;--gold:#d4a017;--gold2:#f0c040;--green:#00d4b8;--red:#ff6b6b;--blue:#4fa3ff;--purple:#c77dff;}
-body{background:var(--bg);color:var(--txt);font-family:'Manrope',sans-serif;font-size:14px;}a
+body{background:var(--bg);color:var(--txt);font-family:'Manrope',sans-serif;font-size:14px;}
 #loginScreen{display:flex;position:fixed;inset:0;background:var(--bg);z-index:999;align-items:center;justify-content:center;flex-direction:column;gap:20px;}
 .logo{font-family:'Syne',sans-serif;font-size:24px;font-weight:800;background:linear-gradient(135deg,var(--gold),var(--gold2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
 .lcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;width:100%;max-width:340px;}
@@ -930,6 +930,19 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <div style="margin-bottom:10px;"><button class="btn" onclick="exportBacktestToExcel()">📥 SCARICA EXCEL (trade + equity curve)</button></div>
               <div id="btTradesWrap" style="overflow-x:auto;max-height:420px;overflow-y:auto;"></div>
             </div>
+          </div>
+
+          <div class="panel" data-sub="bt">
+            <div class="panel-title">🌐 TEST MULTI-TITOLO + CONTROLLO A INGRESSI CASUALI</div>
+            <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Applica la configurazione scelta (trailing 3×ATR a chiusura, anti-inseguimento 2,5 ATR, soglia punteggio qui sopra, stesso capitale, rischio, riscaldamento e commissioni) a molti titoli e la confronta con <b>ingressi casuali</b>: stessa uscita trailing, stessi filtri, stessa distanza dello stop (mediana di quella della strategia), numero di ingressi simile. Se la strategia non batte il caso, il punteggio non dà vantaggio. Ci vuole qualche minuto: lascia aperta la pagina.</div>
+            <textarea id="mtTickers" rows="3" style="width:100%;font-size:11px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px;">NVDA, TSLA, AMD, META, AMZN, NFLX, COIN, PLTR, SMCI, AVGO, MU, UBER, SHOP, BA, PYPL, INTC, SNAP, RIVN, DIS, NKE</textarea>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+              <label style="font-size:11px;color:var(--dim);">Prove casuali per titolo: <input type="number" id="mtRuns" value="20" min="5" max="100" style="width:55px;"></label>
+              <button class="btn primary" onclick="runMultiTest()">🌐 AVVIA TEST MULTI-TITOLO</button>
+              <button class="btn ghost" onclick="stopMultiTest()">⏹ Ferma</button>
+            </div>
+            <div id="mtStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
+            <div id="mtWrap" style="overflow-x:auto;"></div>
           </div>
 
           <div class="panel" data-sub="cmp">
@@ -11438,6 +11451,10 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
   // Timing strutturale (opts.trig="brk"): entra SOLO alla rottura dell'ultimo massimo di swing confermato (long) / minimo (short),
   // con struttura coerente (minimo crescente / massimo decrescente) e prezzo oltre EMA50; una sola entrata per livello rotto.
   // Stop = ultimo swing opposto confermato (± 0.1 ATR). Pivot confermato solo dopo K barre → nessun look-ahead.
+  const randOn=!!(opts&&opts.rand), randP=randOn?opts.rand.p:0, randRisk=randOn?opts.rand.risk:0;
+  let rng=null, atr14=null;
+  if(randOn){ let a=(opts.rand.seed>>>0)||1; rng=()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
+    atr14=new Array(n).fill(null); let at=null; for(let t=1;t<n;t++){ const tr=Math.max(highs[t]-lows[t],Math.abs(highs[t]-closes[t-1]),Math.abs(lows[t]-closes[t-1])); at=at==null?tr:(at*13+tr)/14; if(t>=14) atr14[t]=at; } }
   const trigOn=!!(opts&&opts.trig), PK=(opts&&opts.pivK)||5;
   let ema50=null, pivH=null, pivL=null, usedPiv=-1;
   if(trigOn){
@@ -11542,12 +11559,17 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
     }
 
     // Nessuna posizione aperta: ricalcola lo score SOLO sui dati fino a i (incluso)
-    const dataSlice = {
-      closes:closes.slice(0,i+1), highs:highs.slice(0,i+1), lows:lows.slice(0,i+1),
-      opens:opens.slice(0,i+1), volumes:volumes.slice(0,i+1), dates:dates.slice(0,i+1)
-    };
     let res;
-    try{ res=computeEntryScoreCore(dataSlice,direction,horizon,weightOverrides); }catch(e){ res=null; }
+    if(randOn){
+      // controllo "ingressi casuali": stessa uscita/filtri, ma ingresso a caso con stop a distanza percentuale fissa (la mediana di quella della strategia)
+      res=(rng()<randP&&atr14[i]!=null)?{score:100,stop:closes[i]*(1-randRisk),atr:atr14[i],components:[]}:null;
+    } else {
+      const dataSlice = {
+        closes:closes.slice(0,i+1), highs:highs.slice(0,i+1), lows:lows.slice(0,i+1),
+        opens:opens.slice(0,i+1), volumes:volumes.slice(0,i+1), dates:dates.slice(0,i+1)
+      };
+      try{ res=computeEntryScoreCore(dataSlice,direction,horizon,weightOverrides); }catch(e){ res=null; }
+    }
     if(res && res.score!=null) scoreSeries.push({i, score:res.score});
     const trg=(res&&res.score!=null&&res.score>=threshold&&res.stop!=null&&htfPass(i))?trigger(i,res.atr):{ok:false};
     if(trg.ok){
@@ -11909,6 +11931,66 @@ window.showCmpChart=function(id){
 };
 // ── Prove passo-passo: stesso titolo e stessi parametri, una modifica alla volta ──
 window._btSteps=null;
+
+// ── Test multi-titolo con controllo a ingressi casuali ──
+window._mtStop=false;
+window.stopMultiTest=function(){ window._mtStop=true; };
+window.runMultiTest=async function(){
+  const st=el("mtStatus"), wrap=el("mtWrap");
+  const list=el("mtTickers").value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+  if(!list.length){ st.textContent="Inserisci almeno un ticker"; return; }
+  const threshold=parseFloat(el("btThreshold").value)||60, startCapital=parseFloat(el("btCapital").value)||2500;
+  const riskPct=Math.min(100,Math.max(0.1,parseFloat(el("btRiskPct").value)||2)), warmup=Math.max(60,parseInt(el("btWarmup").value)||260);
+  const runs=Math.max(5,Math.min(100,parseInt(el("mtRuns").value)||20)), horizon=el("stratHorizon").value;
+  const TR={type:"trailing",trailingATRMult:3,targetR:null,breakevenR:null}, OPT={ext:2.5};
+  const med=a=>{ const b=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); return b.length?(b.length%2?b[(b.length-1)/2]:(b[b.length/2-1]+b[b.length/2])/2):null; };
+  const yield_=()=>new Promise(r=>setTimeout(r,0));
+  window._mtStop=false; const rows=[];
+  const render=()=>{
+    const f=(v,d=1,sfx="")=>v==null?"—":(v>=0&&sfx==="%"?"+":"")+v.toFixed(d)+sfx;
+    let h=`<table style="font-size:11px;"><tr><th>Titolo</th><th>Anni</th><th>N. trade</th><th>Win rate</th><th>Profit Factor</th><th>CAGR strategia</th><th>Max DD</th><th>CAGR casuale (mediana)</th><th>PF casuale (mediana)</th><th>Casuali che battono la strategia</th><th>Top 5 trade / P&L</th><th>P&L 1ª metà / 2ª metà</th><th>Buy&amp;Hold CAGR</th></tr>`;
+    rows.forEach(r=>{ if(r.err){ h+=`<tr style="opacity:.6;"><td>${r.t}</td><td colspan="12" style="color:var(--dim);">${r.err}</td></tr>`; return; }
+      const beat=r.pBeat; const bc=beat==null?"var(--dim)":beat<=0.1?"#00d4b8":beat>=0.5?"#ff6b6b":"#ffd23f";
+      h+=`<tr><td style="font-weight:700;">${r.t}</td><td>${r.yrs.toFixed(1)}</td><td>${r.n}</td><td>${r.win.toFixed(0)}%</td><td>${r.pf==null?"∞":r.pf.toFixed(2)}</td>
+        <td style="color:${r.cagr>=0?"#00d4b8":"#ff6b6b"};font-weight:700;">${f(r.cagr,1,"%")}</td><td>-${r.dd.toFixed(0)}%</td>
+        <td>${f(r.rCagr,1,"%")}</td><td>${r.rPf==null?"—":r.rPf.toFixed(2)}</td><td style="color:${bc};font-weight:700;">${beat==null?"—":Math.round(beat*100)+"%"}</td>
+        <td>${r.topShare==null?"—":Math.round(r.topShare*100)+"%"}</td><td>${r.h1>=0?"+":""}${r.h1.toFixed(0)} / ${r.h2>=0?"+":""}${r.h2.toFixed(0)}</td><td>${f(r.bh,1,"%")}</td></tr>`; });
+    const ok=rows.filter(r=>!r.err);
+    if(ok.length){ const wins=ok.filter(r=>r.cagr>r.rCagr).length, pos=ok.filter(r=>r.cagr>0).length, bothH=ok.filter(r=>r.h1>0&&r.h2>0).length, bhb=ok.filter(r=>r.cagr>r.bh).length;
+      h+=`<tr style="background:rgba(79,163,255,0.08);font-weight:700;"><td>Mediana / riepilogo (${ok.length})</td><td></td><td>${med(ok.map(r=>r.n))}</td><td>${med(ok.map(r=>r.win)).toFixed(0)}%</td><td>${med(ok.map(r=>r.pf)).toFixed(2)}</td><td>${f(med(ok.map(r=>r.cagr)),1,"%")}</td><td>-${med(ok.map(r=>r.dd)).toFixed(0)}%</td><td>${f(med(ok.map(r=>r.rCagr)),1,"%")}</td><td>${med(ok.map(r=>r.rPf)).toFixed(2)}</td><td>${f(100*med(ok.map(r=>r.pBeat)),0,"%").replace("+","")}</td><td>${Math.round(100*med(ok.map(r=>r.topShare)))}%</td><td>${bothH}/${ok.length} titoli positivi in entrambe</td><td>${f(med(ok.map(r=>r.bh)),1,"%")}</td></tr>`; }
+    h+=`</table>`;
+    if(ok.length){ const wins=ok.filter(r=>r.cagr>r.rCagr).length, pos=ok.filter(r=>r.cagr>0).length, bhb=ok.filter(r=>r.cagr>r.bh).length;
+      h+=`<div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">📊 <b>${wins}/${ok.length}</b> titoli: la strategia ha CAGR maggiore della mediana dei casuali · <b>${pos}/${ok.length}</b> con CAGR positivo · <b>${bhb}/${ok.length}</b> battono il Buy&amp;Hold.<br><span style="color:var(--dim);">Come leggere: "Casuali che battono la strategia" è la quota di prove casuali con CAGR uguale o migliore; sotto il 10% il risultato difficilmente è fortuna, sopra il 50% il punteggio non dà vantaggio su quel titolo. Con 20 prove la stima è grossolana. Un solo titolo vale poco: conta se il vantaggio si ripete sulla maggior parte e in entrambe le metà del periodo.</span></div>`; }
+    wrap.innerHTML=h; };
+  for(let k=0;k<list.length;k++){
+    if(window._mtStop){ st.textContent="⏹ Fermato."; break; }
+    const t=list[k]; st.textContent=`⏳ ${k+1}/${list.length} · ${t}: scarico dati...`; await yield_();
+    try{
+      const period2=Math.floor(Date.now()/1000);
+      const S=parseYahooResult(await fetchYahoo(t,"max","1d",0,period2)); const n=S.closes.length;
+      if(n<warmup+300){ rows.push({t,err:`storico troppo corto (${n} barre)`}); render(); continue; }
+      const cps=!el("btUseCommissions").checked?0:(S.currency==="USD"?(parseFloat(el("btCommUSD").value)||0):(parseFloat(el("btCommEUR").value)||0));
+      st.textContent=`⏳ ${k+1}/${list.length} · ${t}: strategia (${n} barre)...`; await yield_();
+      const r=simulateBacktestCore(S,"long",horizon,threshold,startCapital,riskPct,warmup,cps,null,TR,OPT);
+      if(r.error){ rows.push({t,err:r.error}); render(); continue; }
+      const T=r.trades, yrs=(S.dates[n-1]-S.dates[warmup])/(365.25*864e5);
+      const net=T.reduce((a,x)=>a+x.pnl,0), top=T.slice().sort((a,b)=>b.pnl-a.pnl).slice(0,5).reduce((a,x)=>a+x.pnl,0);
+      const mid=S.dates[Math.floor((warmup+n)/2)], h1=T.filter(x=>S.dates[x.exitIdx]<mid).reduce((a,x)=>a+x.pnl,0), h2=net-h1;
+      const bh=(Math.pow(S.closes[n-1]/S.closes[warmup],1/yrs)-1)*100;
+      let rC=[],rP=[],beat=null;
+      if(T.length>=3){
+        const risks=T.map(x=>x.initialRisk/x.entryPrice), mr=med(risks), inPos=T.reduce((a,x)=>a+(x.exitIdx-x.entryIdx+1),0), flat=Math.max(1,(n-warmup)-inPos), p=Math.min(0.5,T.length/flat);
+        for(let q=0;q<runs;q++){ if(q%5===0){ st.textContent=`⏳ ${k+1}/${list.length} · ${t}: prove casuali ${q}/${runs}...`; await yield_(); }
+          const rr=simulateBacktestCore(S,"long",horizon,threshold,startCapital,riskPct,warmup,cps,null,TR,{ext:2.5,rand:{p,risk:mr,seed:1000+q*7919+k}});
+          if(!rr.error&&rr.stats){ rC.push(rr.stats.cagr); rP.push(rr.stats.profitFactor); } }
+        const valid=rC.filter(x=>x!=null); if(valid.length) beat=valid.filter(x=>x>=r.stats.cagr).length/valid.length;
+      }
+      rows.push({t,yrs,n:T.length,win:r.stats.winRate,pf:r.stats.profitFactor,cagr:r.stats.cagr??0,dd:r.stats.maxDrawdownPct,rCagr:med(rC),rPf:med(rP),pBeat:beat,topShare:net>0?top/net:null,h1,h2,bh});
+    }catch(e){ rows.push({t,err:"errore: "+(e&&e.message?e.message:e)}); }
+    render();
+  }
+  if(!window._mtStop) st.textContent=`✅ Test completato su ${rows.filter(r=>!r.err).length} titoli.`;
+};
 window.runBtSteps=function(){
   if(!STOCK){ el("btStatus").textContent="Analizza prima un titolo"; return; }
   const direction=el("btDirection").value, horizon=el("stratHorizon").value, threshold=parseFloat(el("btThreshold").value)||60;
