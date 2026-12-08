@@ -1103,6 +1103,39 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
 
       <!-- TAB PORTAFOGLIO OTTIMALE -->
       <div id="tabPortafoglio" class="tab-content">
+        <div class="panel" data-owner-only>
+          <div class="panel-title">🧭 PORTAFOGLI A REGOLE — test sul passato e andamento vero dalla data di avvio</div>
+          <div style="font-size:11px;color:var(--dim);line-height:1.6;margin-bottom:10px;">Ogni portafoglio segue <b>una regola scritta</b> e si ribilancia <b>a fine mese</b>: niente sostituzioni giornaliere per rating. I titoli si scelgono solo con dati fino al giorno prima (nessun uso del futuro). Gli acquisti avvengono all'apertura del giorno dopo, con costi per ogni euro/dollaro scambiato. Il confronto è con l'S&amp;P 500 (SPY) e con tutti i titoli a pesi uguali. <b>Limiti:</b> la lista contiene titoli di oggi (chi è fallito manca) e sono quasi tutte grandi società USA, quindi i risultati sono più ottimistici del reale. L'andamento "vero" si calcola qui nel sito dai prezzi di Yahoo: non dipende dal job notturno.</div>
+          <textarea id="pfUni" rows="3" style="width:100%;font-size:11px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px;">AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, COST, NFLX, AMD, ADBE, CSCO, PEP, INTC, QCOM, TXN, AMGN, HON, SBUX, INTU, ISRG, BKNG, MU, LRCX, PANW, JPM, V, MA, UNH, XOM, CVX, JNJ, PG, HD, KO, WMT, MRK, ABBV, LLY, BAC, WFC, DIS, NKE, BA, CAT, GE, IBM, ORCL, CRM, PYPL, UBER, PLTR, COIN, SNAP, SMCI, T, VZ, MCD, MMM</textarea>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+            <label style="font-size:11px;color:var(--dim);">Capitale: <input type="number" id="pfCap" value="20000" min="1000" step="1000" style="width:85px;"></label>
+            <label style="font-size:11px;color:var(--dim);">Costo per lato (%): <input type="number" id="pfCost" value="0.1" min="0" max="2" step="0.05" style="width:55px;"></label>
+            <label style="font-size:11px;color:var(--dim);">Primo <input type="number" id="pfTop" value="30" min="10" max="60" style="width:45px;">% per momentum / bassa volatilità</label>
+            <label style="font-size:11px;color:var(--dim);">Liquidità minima (milioni $/giorno): <input type="number" id="pfLiq" value="50" min="0" style="width:60px;"></label>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+            <button class="btn primary" onclick="runPfBacktest()">🧭 CALCOLA IL TEST SUL PASSATO</button>
+            <button class="btn ghost" onclick="stopMultiTest()">⏹ Ferma</button>
+          </div>
+          <div id="pfStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
+          <div id="pfWrap" style="overflow-x:auto;"></div>
+          <div style="height:340px;margin:12px 0;display:none;" id="pfChartBox"><canvas id="pfChart"></canvas></div>
+          <div id="pfSelWrap" style="overflow-x:auto;"></div>
+          <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:8px;">📌 I MIEI PORTAFOGLI (andamento vero dalla data di avvio)</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+              <label style="font-size:11px;color:var(--dim);">Regola: <select id="pfRuleSel"><option value="MOM">Momentum 12-1</option><option value="MOMF">Momentum 12-1 + filtro mercato</option><option value="MINVOL">Minima volatilità</option><option value="EW">Tutti a pesi uguali</option></select></label>
+              <label style="font-size:11px;color:var(--dim);">Data di avvio: <input type="date" id="pfInc"></label>
+              <button class="btn primary" style="font-size:11px;" onclick="pfAddPortfolio()">📌 SEGUI QUESTO PORTAFOGLIO</button>
+              <button class="btn ghost" style="font-size:11px;" onclick="pfTrackUpdate()">🔄 Aggiorna andamento</button>
+            </div>
+            <div style="font-size:10px;color:var(--dim);margin-bottom:8px;">Con una data nel passato vedi come sarebbe andata dal quel giorno con la stessa regola; con la data di oggi parte da zero. Capitale, costi e lista titoli sono quelli sopra al momento del salvataggio.</div>
+            <div id="pfTrkStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
+            <div id="pfTrkWrap" style="overflow-x:auto;"></div>
+            <div style="height:300px;margin:12px 0;display:none;" id="pfTrkChartBox"><canvas id="pfTrkChart"></canvas></div>
+            <div id="pfTrkHold" style="overflow-x:auto;"></div>
+          </div>
+        </div>
         <div class="panel">
           <div class="panel-title">📊 PORTAFOGLIO OTTIMALE (dai titoli analizzati nello Storico)</div>
           <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Usa solo i titoli nello Storico con uno Score calcolato DA NOI (Piotroski/Regime/Markov/ecc. nostri, non importati da fonti esterne come la Watchlist) — dati coerenti, stessa metodologia per tutti. Scarica lo storico prezzi, calcola rischio/rendimento/correlazioni, e costruisce 5 portafogli ottimizzati. Con molti titoli può richiedere diversi minuti — pensato per essere rifatto 1-2 volte al mese, non ad ogni sessione.</div>
@@ -12077,6 +12110,166 @@ window.runSelectionTest=async function(){
     h+=`<tr><td${r.name.startsWith("CONTROLLO")?' style="color:var(--dim);"':""}>${r.name}</td><td>${r.nSel.toFixed(1)}</td><td style="${col(r.ex21)};font-weight:700;">${f(r.ex21,2,"%")}</td><td style="font-weight:${sig?700:400};">${f(r.t21,1)}</td><td style="${col(r.ex63)}">${f(r.ex63,2,"%")}</td><td>${f(r.t63,1)}</td><td>${r.hit==null?"—":r.hit.toFixed(0)+"%"}</td><td><span style="${col(r.h1)}">${f(r.h1,2,"%")}</span> / <span style="${col(r.h2)}">${f(r.h2,2,"%")}</span></td></tr>`; });
   h+=`</table><div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">Titoli scaricati: <b>${ok}</b> · mesi analizzati: <b>${months.length}</b> · rendimento medio a 21 giorni di tutti i titoli: <b>${uAll.length?(mean(uAll)*100).toFixed(2):"—"}%</b>.<br><span style="color:var(--dim);">Come leggere: "rend. extra" è quanto i selezionati hanno fatto in più (o in meno) della media di tutti i titoli nei 21 o 63 giorni successivi. Un t-stat sopra 2 (o sotto -2) indica che la differenza difficilmente è casuale; tra -2 e 2 non si può distinguere dal caso. Conta che il segno sia lo stesso nelle due metà del periodo. La riga di controllo (sotto la SMA200) dovrebbe fare l'opposto delle regole di trend: se non lo fa, il risultato è sospetto. I mesi vicini si sovrappongono nei rendimenti a 63 giorni, quindi quel t-stat è gonfiato.</span></div>`;
   wrap.innerHTML=h; st.textContent=`✅ Test completato su ${ok} titoli.`;
+};
+// ═══ PORTAFOGLI A REGOLE: motore di backtest/tracking su prezzi giornalieri ═══
+const PF_RULES={
+  MOM:{name:"Momentum 12-1",col:"#00d4b8"},
+  MOMF:{name:"Momentum 12-1 + filtro mercato",col:"#4fa3ff"},
+  MINVOL:{name:"Minima volatilità",col:"#ffd23f"},
+  EW:{name:"Tutti a pesi uguali",col:"#b07cff"},
+  SPY:{name:"S&P 500 (SPY)",col:"#ff6b6b"}
+};
+let PF_CACHE=null, PF_CHARTS={bt:null,trk:null};
+const pfKey=d=>d.toISOString().slice(0,10);
+async function pfLoad(list,st){
+  const key=list.join(",");
+  if(PF_CACHE&&PF_CACHE.key===key&&Date.now()-PF_CACHE.at<30*60*1000) return PF_CACHE.P;
+  const yield_=()=>new Promise(r=>setTimeout(r,0)), all=[];
+  const names=["SPY"].concat(list.filter(t=>t!=="SPY"));
+  for(let k=0;k<names.length;k++){
+    if(window._mtStop){ st.textContent="⏹ Fermato."; return null; }
+    const t=names[k]; st.textContent=`⏳ ${k+1}/${names.length} · ${t}: scarico dati...`; await yield_();
+    try{ const S=parseYahooResult(await fetchYahoo(t,"max","1d",0,Math.floor(Date.now()/1000))); if(S.closes.length>=300) all.push({t,S}); else if(t==="SPY"){ st.textContent="⚠️ SPY non disponibile."; return null; } }
+    catch(e){ console.warn("pf",t,e); if(t==="SPY"){ st.textContent="⚠️ Impossibile scaricare SPY: "+(e.message||e); return null; } }
+  }
+  const M=all[0].S, n=M.dates.length, dates=M.dates.map(pfKey), ts=M.dates.map(d=>d.getTime());
+  const P={tick:[],C:[],O:[],V:[],first:[],dates,ts,n,me:[]};
+  all.forEach(({t,S})=>{
+    const idx=new Map(); S.dates.forEach((d,i)=>idx.set(pfKey(d),i));
+    const c=new Float64Array(n), o=new Float64Array(n), v=new Float64Array(n); let last=-1, first=-1;
+    for(let k=0;k<n;k++){ const j=idx.get(dates[k]);
+      if(j!=null&&S.closes[j]>0){ c[k]=S.closes[j]; o[k]=S.opens[j]>0?S.opens[j]:S.closes[j]; v[k]=S.volumes[j]||0; last=k; if(first<0) first=k; }
+      else if(last>=0){ c[k]=c[last]; o[k]=c[last]; v[k]=0; } }
+    P.tick.push(t); P.C.push(c); P.O.push(o); P.V.push(v); P.first.push(first<0?n:first);
+  });
+  for(let k=0;k<n-1;k++) if(M.dates[k].getUTCMonth()!==M.dates[k+1].getUTCMonth()) P.me.push(k);
+  PF_CACHE={key,at:Date.now(),P}; return P;
+}
+function pfEligible(P,k,liq){
+  const out=[]; for(let ti=1;ti<P.tick.length;ti++){
+    if(P.first[ti]>k-252) continue; const c=P.C[ti]; if(!(c[k]>0&&c[k-21]>0&&c[k-252]>0)) continue;
+    let dv=0; for(let j=k-59;j<=k;j++) dv+=c[j]*P.V[ti][j]; dv/=60; if(dv<liq) continue;
+    out.push({ti,mom:c[k-21]/c[k-252]-1}); }
+  return out;
+}
+function pfSelect(P,rule,k,o){
+  if(rule==="SPY") return [{ti:0,w:1}];
+  const el=pfEligible(P,k,o.liq); if(el.length<8) return [];
+  const top=Math.max(1,Math.ceil(el.length*o.top));
+  const eq=a=>a.map(x=>({ti:x.ti,w:1/a.length}));
+  if(rule==="EW") return eq(el);
+  if(rule==="MOM"||rule==="MOMF"){
+    if(rule==="MOMF"){ const c=P.C[0]; if(k<200) return []; let s=0; for(let j=k-199;j<=k;j++) s+=c[j]; if(c[k]<s/200) return []; }
+    return eq(el.slice().sort((a,b)=>b.mom-a.mom).slice(0,top)); }
+  if(rule==="MINVOL"){
+    el.forEach(x=>{ const c=P.C[x.ti]; let m=0,m2=0; for(let j=k-251;j<=k;j++){ const r=c[j]/c[j-1]-1; m+=r; m2+=r*r; } m/=252; x.vol=Math.sqrt(Math.max(0,m2/252-m*m)); });
+    return eq(el.sort((a,b)=>a.vol-b.vol).slice(0,top)); }
+  return [];
+}
+function pfSim(P,rule,o){
+  const n=P.n, T=P.tick.length, C=P.C, O=P.O; let cash=o.capital; const sh=new Float64Array(T);
+  const sig=new Map(); sig.set(o.startK+1,o.startK); P.me.forEach(k=>{ if(k>o.startK&&k<n-1) sig.set(k+1,k); });
+  const nav=[], rebals=[]; let turnTot=0, lastW=[];
+  for(let d=o.startK+1;d<n;d++){
+    if(sig.has(d)){ const k=sig.get(d), w=pfSelect(P,rule,k,o); lastW=w;
+      let V=cash; for(let ti=0;ti<T;ti++) if(sh[ti]) V+=sh[ti]*O[ti][d];
+      const tgt=new Float64Array(T); w.forEach(x=>{ tgt[x.ti]=x.w*V; });
+      let turn=0; for(let ti=0;ti<T;ti++) turn+=Math.abs(tgt[ti]-sh[ti]*O[ti][d]);
+      const cost=o.cost*turn, sc=V>0?Math.max(0,(V-cost)/V):0; let inv=0;
+      for(let ti=0;ti<T;ti++){ if(tgt[ti]>0){ sh[ti]=tgt[ti]*sc/O[ti][d]; inv+=sh[ti]*O[ti][d]; } else sh[ti]=0; }
+      cash=V-cost-inv; turnTot+=turn; rebals.push({d,k,n:w.length,turn:V>0?turn/V:0}); }
+    let V=cash; for(let ti=0;ti<T;ti++) if(sh[ti]) V+=sh[ti]*C[ti][d]; nav.push(V);
+  }
+  const hold=[]; for(let ti=0;ti<T;ti++) if(sh[ti]>0) hold.push({t:P.tick[ti],shares:sh[ti],value:sh[ti]*C[ti][n-1]});
+  hold.sort((a,b)=>b.value-a.value);
+  return {nav,rebals,hold,cash,turnTot,idx0:o.startK+1,sel:lastW};
+}
+function pfStats(P,r,capital){
+  const nav=r.nav, n=nav.length; if(n<5) return null; const yrs=(P.ts[r.idx0+n-1]-P.ts[r.idx0])/(365.25*864e5);
+  let pk=capital, dd=0, m=0, m2=0; const rets=[]; let prev=capital;
+  nav.forEach(v=>{ if(v>pk) pk=v; dd=Math.max(dd,(pk-v)/pk); const x=v/prev-1; rets.push(x); m+=x; m2+=x*x; prev=v; });
+  m/=n; const sd=Math.sqrt(Math.max(0,m2/n-m*m));
+  return {final:nav[n-1],ret:(nav[n-1]/capital-1)*100,cagr:yrs>0.5?(Math.pow(nav[n-1]/capital,1/yrs)-1)*100:null,vol:sd*Math.sqrt(252)*100,sharpe:sd>0?m*252/(sd*Math.sqrt(252)):null,dd:dd*100,turn:yrs>0?r.rebals.slice(1).reduce((q,x)=>q+x.turn,0)/yrs:null,yrs};
+}
+function pfParams(){
+  const list=el("pfUni").value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+  return {list,capital:Math.max(1000,parseFloat(el("pfCap").value)||20000),cost:Math.max(0,(parseFloat(el("pfCost").value)||0)/100),
+    top:Math.min(0.6,Math.max(0.1,(parseFloat(el("pfTop").value)||30)/100)),liq:(parseFloat(el("pfLiq").value)||0)*1e6};
+}
+function pfChartDraw(key,canvasId,boxId,P,series,idx0,step){
+  el(boxId).style.display="block"; if(PF_CHARTS[key]) PF_CHARTS[key].destroy();
+  const labels=[]; for(let i=0;i<series[0].nav.length;i+=step) labels.push(P.dates[idx0+i]);
+  PF_CHARTS[key]=new Chart(el(canvasId).getContext("2d"),{type:"line",data:{labels,datasets:series.map(s=>({label:s.name,data:s.nav.filter((_,i)=>i%step===0).map(v=>v/s.nav[0]*100),borderColor:s.col,borderWidth:s.rule==="SPY"?1.5:2,borderDash:s.rule==="SPY"?[5,4]:[],pointRadius:0,tension:0.1,fill:false}))},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color:"#9aa3b2",font:{size:10}}}},scales:{x:{ticks:{color:"#9aa3b2",maxTicksLimit:10,font:{size:9}}},y:{type:"logarithmic",ticks:{color:"#9aa3b2",font:{size:9}},title:{display:true,text:"Base 100 (scala logaritmica)",color:"#9aa3b2",font:{size:9}}}}}});
+}
+window.runPfBacktest=async function(){
+  const st=el("pfStatus"); window._mtStop=false; const o=pfParams();
+  if(o.list.length<15){ st.textContent="Servono almeno 15 titoli."; return; }
+  const P=await pfLoad(o.list,st); if(!P) return;
+  st.textContent="⏳ Calcolo i portafogli..."; await new Promise(r=>setTimeout(r,10));
+  // primo fine mese con almeno 20 titoli idonei
+  let startK=-1; for(const k of P.me){ if(k<260) continue; if(pfEligible(P,k,o.liq).length>=20){ startK=k; break; } }
+  if(startK<0){ st.textContent="Storico insufficiente per partire."; return; }
+  const rules=["MOM","MOMF","MINVOL","EW","SPY"], res=rules.map(rule=>{ const r=pfSim(P,rule,Object.assign({startK},o)); return {rule,name:PF_RULES[rule].name,col:PF_RULES[rule].col,r,st:pfStats(P,r,o.capital),nav:r.nav}; });
+  const f=(v,d=1,sf="")=>v==null||!isFinite(v)?"—":(v>=0&&sf==="%"?"+":"")+v.toFixed(d)+sf;
+  const ew=res.find(x=>x.rule==="EW").st, spy=res.find(x=>x.rule==="SPY").st;
+  let h=`<table style="font-size:11px;"><tr><th>Portafoglio</th><th>Valore finale (da ${o.capital.toLocaleString("it-IT")})</th><th>Rendimento annuo (CAGR)</th><th>Volatilità annua</th><th>Sharpe</th><th>Max drawdown</th><th>Giro del portafoglio all'anno</th><th>CAGR vs tutti a pesi uguali</th><th>CAGR vs S&amp;P 500</th></tr>`;
+  res.forEach(x=>{ const s=x.st; if(!s) return; const de=s.cagr!=null&&ew.cagr!=null?s.cagr-ew.cagr:null, ds=s.cagr!=null&&spy.cagr!=null?s.cagr-spy.cagr:null;
+    h+=`<tr><td style="font-weight:700;color:${x.col};">${x.name}</td><td>${Math.round(s.final).toLocaleString("it-IT")}</td><td style="font-weight:700;">${f(s.cagr,1,"%")}</td><td>${f(s.vol,0,"%")}</td><td>${f(s.sharpe,2)}</td><td>-${s.dd.toFixed(0)}%</td><td>${s.turn==null?"—":Math.round(s.turn*100)+"%"}</td>
+      <td style="color:${de==null?"var(--dim)":de>=0?"#00d4b8":"#ff6b6b"};">${x.rule==="EW"?"—":f(de,1,"%")}</td><td style="color:${ds==null?"var(--dim)":ds>=0?"#00d4b8":"#ff6b6b"};">${x.rule==="SPY"?"—":f(ds,1,"%")}</td></tr>`; });
+  h+=`</table><div style="font-size:10px;color:var(--dim);margin-top:6px;line-height:1.6;">Periodo: dal ${P.dates[startK+1]} al ${P.dates[P.n-1]} (${res[0].st.yrs.toFixed(1)} anni), ${P.tick.length-1} titoli in lista (${pfEligible(P,startK,o.liq).length} idonei all'avvio). Costo ${(o.cost*100).toFixed(2)}% per ogni dollaro comprato o venduto. Il confronto che conta è con la riga "tutti a pesi uguali" (stesso universo): se la regola non la batte, la regola non aggiunge nulla. Ricorda: lista di titoli di oggi (chi è fallito manca) → risultati ottimistici.</div>`;
+  el("pfWrap").innerHTML=h; pfChartDraw("bt","pfChart","pfChartBox",P,res,startK+1,Math.max(1,Math.floor(res[0].nav.length/400)));
+  // composizione per il prossimo ribilancio (segnale all'ultima chiusura)
+  const k=P.n-1; let sh=`<div style="font-size:12px;font-weight:700;margin:12px 0 6px;">📋 Composizione se si ribilanciasse oggi (dati al ${P.dates[k]})</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">`;
+  ["MOM","MOMF","MINVOL"].forEach(rule=>{ const w=pfSelect(P,rule,k,o); sh+=`<div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;"><div style="font-weight:700;color:${PF_RULES[rule].col};font-size:12px;">${PF_RULES[rule].name}</div><div style="font-size:11px;margin-top:6px;line-height:1.7;">${w.length?w.map(x=>P.tick[x.ti]).join(", ")+`<br><span style="color:var(--dim);">${w.length} titoli, ${(100/w.length).toFixed(1)}% ciascuno</span>`:`<span style="color:#ffd23f;">100% liquidità (filtro di mercato negativo)</span>`}</div></div>`; });
+  el("pfSelWrap").innerHTML=sh+"</div>"; st.textContent=`✅ Test completato su ${P.tick.length-1} titoli.`;
+};
+// ── Portafogli salvati ──
+let PF_DEFS=null;
+async function pfLoadDefs(){
+  if(PF_DEFS) return PF_DEFS; let a=null;
+  try{ a=await cloudGet("pf_rules"); }catch(e){}
+  if(!Array.isArray(a)){ try{ a=JSON.parse(localStorage.getItem("pf_rules_v1")||"[]"); }catch(e){ a=[]; } }
+  PF_DEFS=a; return a;
+}
+async function pfSaveDefs(){
+  try{ localStorage.setItem("pf_rules_v1",JSON.stringify(PF_DEFS)); }catch(e){}
+  try{ await cloudSet("pf_rules",PF_DEFS); }catch(e){ console.warn("pf cloud",e); }
+}
+window.pfAddPortfolio=async function(){
+  const o=pfParams(), rule=el("pfRuleSel").value, inc=el("pfInc").value||new Date().toISOString().slice(0,10);
+  await pfLoadDefs(); PF_DEFS.push({id:Date.now(),rule,inception:inc,capital:o.capital,cost:o.cost,top:o.top,liq:o.liq,list:o.list});
+  await pfSaveDefs(); el("pfTrkStatus").textContent=`📌 Salvato: ${PF_RULES[rule].name} dal ${inc}.`; pfTrackUpdate();
+};
+window.pfDelPortfolio=async function(id){ await pfLoadDefs(); PF_DEFS=PF_DEFS.filter(d=>d.id!==id); await pfSaveDefs(); pfTrackUpdate(); };
+window.pfTrackUpdate=async function(){
+  const st=el("pfTrkStatus"); window._mtStop=false; await pfLoadDefs();
+  if(!PF_DEFS.length){ el("pfTrkWrap").innerHTML=`<div class="empty-state"><p>Nessun portafoglio seguito. Scegli una regola, una data di avvio e premi "Segui".</p></div>`; el("pfTrkHold").innerHTML=""; el("pfTrkChartBox").style.display="none"; return; }
+  const union=[...new Set(PF_DEFS.flatMap(d=>d.list))]; const P=await pfLoad(union,st); if(!P) return;
+  st.textContent="⏳ Calcolo l'andamento..."; await new Promise(r=>setTimeout(r,10));
+  const f=(v,d=1,sf="")=>v==null||!isFinite(v)?"—":(v>=0&&sf==="%"?"+":"")+v.toFixed(d)+sf;
+  let h=`<table style="font-size:11px;"><tr><th>Portafoglio</th><th>Avvio</th><th>Capitale iniziale</th><th>Valore oggi</th><th>Rendimento</th><th>S&amp;P 500 stesso periodo</th><th>Differenza</th><th>Max drawdown</th><th></th></tr>`;
+  const series=[]; let hold="";
+  PF_DEFS.forEach(d=>{
+    let startK=-1; for(let k=P.n-1;k>=0;k--){ if(P.dates[k]<d.inception){ startK=k; break; } }
+    if(startK<260||startK>=P.n-1){ h+=`<tr><td style="color:${PF_RULES[d.rule].col};font-weight:700;">${PF_RULES[d.rule].name}</td><td>${d.inception}</td><td>${d.capital.toLocaleString("it-IT")}</td><td colspan="5" style="color:var(--dim);">${startK>=P.n-1?"parte con la prossima apertura di Borsa":"data troppo indietro"}</td><td><button class="btn ghost" style="font-size:9px;padding:2px 6px;" onclick="pfDelPortfolio(${d.id})">✖</button></td></tr>`; return; }
+    const o=Object.assign({},d,{startK}), r=pfSim(P,d.rule,o), s=pfStats(P,r,d.capital), rb=pfSim(P,"SPY",o), sb=pfStats(P,rb,d.capital); if(!s||!sb) return;
+    h+=`<tr><td style="color:${PF_RULES[d.rule].col};font-weight:700;">${PF_RULES[d.rule].name}</td><td>${d.inception}</td><td>${d.capital.toLocaleString("it-IT")}</td><td style="font-weight:700;">${Math.round(s.final).toLocaleString("it-IT")}</td><td style="color:${s.ret>=0?"#00d4b8":"#ff6b6b"};font-weight:700;">${f(s.ret,1,"%")}</td><td>${f(sb.ret,1,"%")}</td><td style="color:${s.ret>=sb.ret?"#00d4b8":"#ff6b6b"};">${f(s.ret-sb.ret,1,"%")}</td><td>-${s.dd.toFixed(1)}%</td><td><button class="btn ghost" style="font-size:9px;padding:2px 6px;" onclick="pfDelPortfolio(${d.id})">✖</button></td></tr>`;
+    series.push({rule:d.rule,name:PF_RULES[d.rule].name+" · "+d.inception,col:PF_RULES[d.rule].col,nav:r.nav,idx0:r.idx0});
+    hold+=`<div style="font-size:11px;margin-top:10px;"><b style="color:${PF_RULES[d.rule].col};">${PF_RULES[d.rule].name}</b> dal ${d.inception} — posizioni oggi: ${r.hold.length?r.hold.map(x=>`${x.t} ${x.shares.toFixed(2)} az. (${Math.round(x.value).toLocaleString("it-IT")})`).join(" · "):"liquidità"}${r.cash>1?` · liquidità ${Math.round(r.cash).toLocaleString("it-IT")}`:""}</div>`;
+  });
+  el("pfTrkWrap").innerHTML=h+"</table>"; el("pfTrkHold").innerHTML=hold;
+  if(series.length){ // grafico: allineato al più lungo, base 100; gli altri partono dalla loro data
+    const base=series.reduce((a,b)=>a.idx0<=b.idx0?a:b); const len=P.n-base.idx0;
+    const S2=series.map(s=>{ const pad=new Array(s.idx0-base.idx0).fill(null); return Object.assign({},s,{nav:s.nav}); });
+    const sp=pfSim(P,"SPY",{startK:base.idx0-1,capital:1000,cost:0,top:0.3,liq:0});
+    el("pfTrkChartBox").style.display="block"; if(PF_CHARTS.trk) PF_CHARTS.trk.destroy();
+    const labels=[]; for(let i=0;i<len;i++) labels.push(P.dates[base.idx0+i]);
+    const ds=S2.map(s=>{ const off=s.idx0-base.idx0, arr=new Array(len).fill(null); s.nav.forEach((v,i)=>{ arr[off+i]=v/s.nav[0]*100; }); return {label:s.name,data:arr,borderColor:s.col,borderWidth:2,pointRadius:0,tension:0.1,fill:false,spanGaps:false}; });
+    ds.push({label:"S&P 500 (SPY)",data:sp.nav.map(v=>v/sp.nav[0]*100),borderColor:"#ff6b6b",borderDash:[5,4],borderWidth:1.5,pointRadius:0,fill:false});
+    PF_CHARTS.trk=new Chart(el("pfTrkChart").getContext("2d"),{type:"line",data:{labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{labels:{color:"#9aa3b2",font:{size:10}}}},scales:{x:{ticks:{color:"#9aa3b2",maxTicksLimit:10,font:{size:9}}},y:{ticks:{color:"#9aa3b2",font:{size:9}}}}}});
+  } else el("pfTrkChartBox").style.display="none";
+  st.textContent=`✅ Andamento aggiornato al ${P.dates[P.n-1]}.`;
 };
 // ── Test con selezione momentum: A = strategia libera, B = strategia solo sui titoli nel primo X% per momentum, C = ingressi casuali con la stessa selezione ──
 window.runGatedTest=async function(){
