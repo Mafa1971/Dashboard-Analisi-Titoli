@@ -706,12 +706,32 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           </div>
           <div id="patStatus" style="font-size:11px;color:var(--gold);margin-bottom:10px;"></div>
           <div style="font-size:10px;color:var(--dim);background:rgba(255,159,28,0.07);border:1px solid rgba(255,159,28,0.3);border-radius:8px;padding:6px 10px;margin:8px 0;">ℹ️ Nota: il backtest walk-forward di questo Pattern su NVDA e KO non ha dimostrato un vantaggio predittivo. Usalo come contesto visivo (come si è mosso il prezzo in situazioni simili), non come segnale d'ingresso.</div>
-          <div data-owner-only style="margin:8px 0;">
+          <div id="patBt" style="display:none;font-size:11px;line-height:1.6;background:rgba(79,163,255,0.07);border:1px solid rgba(79,163,255,0.35);border-radius:8px;padding:10px 12px;margin-bottom:10px;"></div>
+          <div id="patSampleWarning" style="display:none;font-size:11px;color:#ff9f1c;background:rgba(255,159,28,0.1);border:1px solid rgba(255,159,28,0.3);border-radius:8px;padding:8px 12px;margin-bottom:10px;"></div>
+        </div>
+
+        <div id="patResultsWrap" style="display:none;">
+          <div class="panel">
+            <div class="panel-title">📈 PROIEZIONE (basata sui match più correlati)</div>
+            <div style="height:340px;"><canvas id="patChart"></canvas></div>
+          </div>
+          <div class="cards" id="patCardsWrap" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));"></div>
+          <div class="panel">
+            <div class="panel-title">📋 EVENTI STORICI CORRELATI</div>
+            <div id="patTableWrap" style="overflow-x:auto;"></div>
+            <button class="btn primary" style="margin-top:12px;" onclick="askAIAboutTab('pattern')">🤖 Chiedi a Warren AI — questi pattern storici sono affidabili?</button>
+            <div id="aiTabPattern" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+          <div class="panel" data-owner-only>
+            <div class="panel-title">🧬 LABORATORIO PATTERN CLASSICI</div>
+            <div style="font-size:10px;color:var(--dim);margin-bottom:8px;">Verifica statistica di breakout, pivot e Fibonacci sullo storico del titolo.</div>
             <button class="btn" onclick="runClassicLab()" title="Rileva sullo storico breakout da congestione, pivot point e livelli di Fibonacci e verifica se hanno avuto un vantaggio statistico (scoperta/test + correzione test multipli)">🧬 LABORATORIO PATTERN CLASSICI</button>
             <div id="clsLab" style="display:none;font-size:11px;line-height:1.55;margin-top:8px;"></div>
           </div>
-          <div data-owner-only style="margin:10px 0;border:1px solid rgba(79,163,255,0.35);border-radius:8px;padding:10px 12px;background:rgba(79,163,255,0.05);">
-            <div style="font-weight:700;color:var(--gold);margin-bottom:6px;">📐 SIMULATORE Z-SCORE (backtest bidirezionale)</div>
+          <div class="panel" data-owner-only>
+            <div class="panel-title">📐 SIMULATORE Z-SCORE (backtest bidirezionale)</div>
             <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Z-score dei residui della regressione (logaritmica) su N candele. Si confrontano due regole: <b>incrocio</b> (si entra nella direzione del movimento quando Z supera ±soglia) e <b>rientro</b> (si entra contro il movimento quando Z rientra dentro ±soglia). Ingresso all'apertura della seduta successiva al segnale, stop a multiplo di ATR, rischio fisso per operazione, costi inclusi.</div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
               <label>Finestra (candele)<br><input id="zsW" type="number" value="50" min="20" max="504" style="width:70px;"></label>
@@ -736,7 +756,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <div id="zsMultiOut" style="display:none;font-size:11px;line-height:1.55;"></div>
             </div>
           </div>
-        <div data-owner-only style="margin:10px 0;border:1px solid rgba(255,159,28,0.4);border-radius:8px;padding:10px 12px;background:rgba(255,159,28,0.04);">
+        <div class="panel" data-owner-only>
           <div class="panel-title">🚀 STRATEGIA POC + PATTERN / Z-SCORE (simulazione sul titolo) <span style="font-weight:400;color:var(--dim);font-size:10px;">· spostata dal Grafico · le frecce compaiono sul tab Grafico</span></div>
           <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Ingresso LONG alla chiusura del giorno in cui lo Z-Score incrocia al rialzo la soglia. Stop = ingresso − moltiplicatore × range della candela; Target = rapporto rischio/rendimento × distanza dello stop; uscita anticipata se lo Z-Score torna sotto zero. Posizione dimensionata sul rischio per trade (% del capitale). Se nella stessa candela toccasse sia stop sia target si assume lo stop (ipotesi prudente); se apre oltre lo stop/target l'uscita avviene all'apertura.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
@@ -761,23 +781,6 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <div class="cards" id="zsCards" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:10px;"></div>
             <div id="zsNote" style="font-size:11px;color:var(--dim);margin-bottom:8px;"></div>
             <div style="overflow-x:auto;"><table id="zsTable" style="width:100%;border-collapse:collapse;font-size:11px;"></table></div>
-          </div>
-        </div>
-          <div id="patBt" style="display:none;font-size:11px;line-height:1.6;background:rgba(79,163,255,0.07);border:1px solid rgba(79,163,255,0.35);border-radius:8px;padding:10px 12px;margin-bottom:10px;"></div>
-          <div id="patSampleWarning" style="display:none;font-size:11px;color:#ff9f1c;background:rgba(255,159,28,0.1);border:1px solid rgba(255,159,28,0.3);border-radius:8px;padding:8px 12px;margin-bottom:10px;"></div>
-        </div>
-
-        <div id="patResultsWrap" style="display:none;">
-          <div class="panel">
-            <div class="panel-title">📈 PROIEZIONE (basata sui match più correlati)</div>
-            <div style="height:340px;"><canvas id="patChart"></canvas></div>
-          </div>
-          <div class="cards" id="patCardsWrap" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));"></div>
-          <div class="panel">
-            <div class="panel-title">📋 EVENTI STORICI CORRELATI</div>
-            <div id="patTableWrap" style="overflow-x:auto;"></div>
-            <button class="btn primary" style="margin-top:12px;" onclick="askAIAboutTab('pattern')">🤖 Chiedi a Warren AI — questi pattern storici sono affidabili?</button>
-            <div id="aiTabPattern" style="margin-top:12px;"></div>
           </div>
         </div>
       </div>
