@@ -752,7 +752,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <div style="font-weight:700;color:var(--gold);margin-bottom:4px;">🌍 TEST SU MOLTI TITOLI</div>
               <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">Applica le stesse impostazioni di sopra (finestra, soglia, uscita, stop, direzioni, filtro) a ogni titolo della lista, somma tutte le operazioni e le divide in due metà nel tempo: la prima per scoprire, la seconda per verificare. I titoli sono scaricati uno alla volta: servono alcuni minuti. Modifica pure la lista (tickers separati da virgola o a capo).</div>
               <textarea id="zsList" rows="4" style="width:100%;font-size:11px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, NFLX, AVGO, JPM, BAC, V, MA, UNH, JNJ, PFE, PG, KO, PEP, WMT, COST, HD, MCD, NKE, DIS, XOM, CVX, CAT, BA, INTC, CSCO, ENI.MI, ISP.MI, UCG.MI, ENEL.MI, STLAM.MI, RACE.MI, G.MI, LDO.MI, TRN.MI, PRY.MI</textarea>
-              <div style="margin:6px 0;"><label style="font-size:11px;">Regola: <select id="zsMultiRule"><option value="brk" selected>Incrocio (entra nella direzione)</option><option value="rev">Rientro (entra contro)</option></select></label> <button class="btn primary" onclick="runZSMulti()">▶ TESTA TUTTI I TITOLI</button> <button class="btn" onclick="window._zsStop=true">⏹ Ferma</button></div>
+              <div style="margin:6px 0;"><label style="font-size:11px;">Regola: <select id="zsMultiRule"><option value="brk" selected>Incrocio (entra nella direzione)</option><option value="rev">Rientro (entra contro)</option></select></label> <label style="font-size:11px;" title="Ripete il test con ingressi a date casuali (stesso filtro di trend, stesso stop e stessa uscita) per capire quanto vale il segnale Z rispetto al semplice stare sul mercato"><input type="checkbox" id="zsCtl" checked> controllo con ingressi casuali</label> <button class="btn primary" onclick="runZSMulti()">▶ TESTA TUTTI I TITOLI</button> <button class="btn" onclick="window._zsStop=true">⏹ Ferma</button></div>
               <div id="zsMultiOut" style="display:none;font-size:11px;line-height:1.55;"></div>
             </div>
           </div>
@@ -8788,6 +8788,7 @@ function zsRun(D,o){
       let sig=0;
       if(o.mode==="brk"){ if(crossUp(i)) sig=1; else if(crossDown(i)) sig=-1; }
       else { if(backIn_fromLow(i)) sig=1; else if(backIn_fromHigh(i)) sig=-1; }
+      if(o.rand!=null) sig=(o.rng()<o.rand)?1:0; // controllo: ingresso casuale (stesso filtro, stessa uscita)
       if(sig&&allow(sig,i)) pending={t:"enter",dir:sig};
     }
   }
@@ -8866,7 +8867,7 @@ window.runZSMulti=async function(){
       const parsed=parseYahooResult(await fetchYahoo(tk,"max","1d",p1,p2));
       const D={dates:parsed.dates,O:parsed.opens,H:parsed.highs,L:parsed.lows,C:parsed.closes};
       const r=zsRun(D,o); if(!r){ fails.push(tk+" (storico corto)"); }
-      else { per.push({tk,r}); r.trades.forEach(t=>all.push(Object.assign({tk},t))); }
+      else { per.push({tk,r,D}); r.trades.forEach(t=>all.push(Object.assign({tk},t))); }
     }catch(e){ fails.push(tk+" ("+(e.message||"errore")+")"); }
     done++; await new Promise(r=>setTimeout(r,120));
   }
@@ -8877,8 +8878,27 @@ window.runZSMulti=async function(){
   const S=stat(all), S1=stat(h1), S2=stat(h2), SL=stat(all.filter(t=>t.dir>0)), SS=stat(all.filter(t=>t.dir<0));
   const dfmt=d=>d.toLocaleDateString("it-IT");
   const line=(lab,x)=>`<tr><td style="text-align:left;"><b>${lab}</b></td><td>${x.n}</td><td>${x.n?F(x.win,0)+"%":"--"}</td><td>${P(x.mu,2)} <span style="color:var(--dim);">(t ${F(x.t)})</span></td><td>${F(x.R)}</td><td>${F(x.pf)}</td></tr>`;
+  // controllo: ingressi casuali con lo stesso filtro, lo stesso stop e la stessa uscita (solo Long)
+  let ctlHtml="", ctlNote="";
+  if(el("zsCtl")&&el("zsCtl").checked&&o.dirs!=="short"){
+    box.innerHTML="⏳ Controllo con ingressi casuali…"; await new Promise(r=>setTimeout(r,30));
+    const REP=10, PR=0.02, ctl=[]; let seed=12345;
+    const mk=()=>{ let a=(seed+=0x6D2B79F5)>>>0; return ()=>{ a=(a+0x6D2B79F5)>>>0; let t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return((t^(t>>>14))>>>0)/4294967296; }; };
+    for(const p of per){ for(let k=0;k<REP;k++){ const rr=zsRun(p.D,Object.assign({},o,{dirs:"long",rand:PR,rng:mk()})); if(rr) rr.trades.forEach(t=>ctl.push(t)); } }
+    const sg=all.filter(t=>t.dir>0), t2=h2.length?h2[0].inD:null;
+    const sg2=t2?sg.filter(t=>t.inD>=t2):[], ct2=t2?ctl.filter(t=>t.inD>=t2):[];
+    const sdv=a=>{ const n=a.length; if(n<2) return null; const m=a.reduce((x,t)=>x+t.ret,0)/n; return Math.sqrt(a.reduce((x,t)=>x+(t.ret-m)*(t.ret-m),0)/(n-1)); };
+    const welch=(a,b)=>{ if(a.length<2||b.length<2) return null; const ma=a.reduce((x,t)=>x+t.ret,0)/a.length, mb=b.reduce((x,t)=>x+t.ret,0)/b.length, sa=sdv(a), sb=sdv(b); const se=Math.sqrt(sa*sa/a.length+sb*sb/b.length); return se>0?(ma-mb)/se:null; };
+    const Sg=stat(sg), Sc=stat(ctl), Sg2=stat(sg2), Sc2=stat(ct2), wA=welch(sg,ctl), w2=welch(sg2,ct2);
+    const diff=(lab,a,b,w)=>`<tr><td style="text-align:left;"><b>${lab}</b></td><td colspan="2"></td><td>${a.mu==null||b.mu==null?"--":P(a.mu-b.mu,2)} <span style="color:var(--dim);">(t ${F(w)})</span></td><td colspan="2"></td></tr>`;
+    ctlHtml=`<div style="margin-top:10px;"><b>🎲 Controllo: ingressi a date casuali</b> <span style="color:var(--dim);">(stesso filtro, stesso stop e stessa uscita; ${REP} ripetizioni per titolo, probabilità ${PR*100}% al giorno quando si è fuori mercato)</span>
+      <div style="overflow:auto;margin-top:4px;"><table><tr><th style="text-align:left;"></th><th>Operazioni</th><th>Vincenti</th><th>Rend. medio per operazione</th><th>R medio</th><th>Profit factor</th></tr>
+      ${line("Segnale (solo Long) · tutto il periodo",Sg)}${line("Casuale · tutto il periodo",Sc)}${diff("Differenza",Sg,Sc,wA)}
+      ${line("Segnale · seconda metà",Sg2)}${line("Casuale · seconda metà",Sc2)}${diff("Differenza (seconda metà)",Sg2,Sc2,w2)}</table></div></div>`;
+    ctlNote=(wA==null?"":(wA>=2.24?`Il segnale batte gli ingressi casuali (t ${F(wA)} su tutto il periodo${w2!=null?", "+F(w2)+" nella seconda metà":""}). `:`⚠ Il segnale <b>non</b> batte in modo significativo gli ingressi casuali (t ${F(wA)}): gran parte del risultato viene dal mercato e dal filtro, non dal segnale Z. `));
+  }
   const thrT=2.24;
-  const ok=S.n>=100&&S.t!=null&&S.t>=thrT&&S2.n>=30&&S2.mu>0&&S2.t!=null&&S2.t>0;
+  const ok=S.n>=100&&S.t!=null&&S.t>=thrT&&S2.n>=30&&S2.t!=null&&S2.t>=2;
   const verdict=S.n<100?"❔ campione ancora piccolo (meno di 100 operazioni in totale)":(ok?"✅ vantaggio statistico sia sull'insieme sia nella seconda metà (verifica)":"❌ nessun vantaggio dimostrato (insieme e/o seconda metà non convincono)");
   const avgTot=per.reduce((x,p)=>x+p.r.tot,0)/per.length, avgBh=per.reduce((x,p)=>x+p.r.bh,0)/per.length, avgMdd=per.reduce((x,p)=>x+p.r.mdd,0)/per.length;
   const pos=per.filter(p=>p.r.real>0).length;
@@ -8887,7 +8907,8 @@ window.runZSMulti=async function(){
     <b style="color:var(--gold);">${per.length} titoli</b>${window._zsStop?" (interrotto)":""} · regola <b>${o.mode==="brk"?"Incrocio":"Rientro"}</b> · finestra ${o.W}, soglia ±${o.thr}, uscita ${o.exit==="trail"?"trailing "+o.trailK+"×ATR":el("zsExit").selectedOptions[0].text}, stop ${o.stopK}×ATR, ${o.dirs==="both"?"Long e Short":o.dirs==="long"?"solo Long":"solo Short"}, ${o.trend==="sma200"?"filtro SMA200":"senza filtro di trend"}, ultimi ${o.years>=99?"tutti gli":o.years} anni, costi ${(o.cost*100).toFixed(2)}% per lato.
     <div style="overflow:auto;margin-top:6px;"><table><tr><th style="text-align:left;"></th><th>Operazioni</th><th>Vincenti</th><th>Rend. medio per operazione</th><th>R medio</th><th>Profit factor</th></tr>
       ${line("Tutte le operazioni",S)}${line("Prima metà (scoperta) fino al "+(h1.length?dfmt(h1[h1.length-1].inD):"--"),S1)}${line("Seconda metà (verifica) dal "+(h2.length?dfmt(h2[0].inD):"--"),S2)}${line("Solo Long",SL)}${line("Solo Short",SS)}</table></div>
-    <div style="margin-top:8px;"><b>Verdetto: ${verdict}</b><br>Titoli con rendimento realizzato positivo: <b>${pos}/${per.length}</b> · rendimento medio per titolo <b>${P(avgTot)}</b> contro buy &amp; hold medio <b>${P(avgBh)}</b> · max drawdown medio della strategia <b>${P(avgMdd)}</b>.</div>
+    ${ctlHtml}
+    <div style="margin-top:8px;"><b>Verdetto: ${verdict}</b><br>${ctlNote}Titoli con rendimento realizzato positivo: <b>${pos}/${per.length}</b> · rendimento medio per titolo <b>${P(avgTot)}</b> contro buy &amp; hold medio <b>${P(avgBh)}</b> · max drawdown medio della strategia <b>${P(avgMdd)}</b>.</div>
     <div style="overflow:auto;max-height:340px;margin-top:8px;"><table><tr><th style="text-align:left;">Titolo</th><th>Operazioni</th><th>Vincenti</th><th>Realizzato</th><th>Totale</th><th>Buy &amp; hold</th><th>Max DD</th></tr>${rows}</table></div>
     ${fails.length?`<div style="color:#ff9f1c;margin-top:6px;">Non analizzati: ${fails.join(", ")}</div>`:""}
     <div style="color:var(--dim);margin-top:8px;">Come leggerlo: le operazioni di titoli diversi nello stesso periodo non sono del tutto indipendenti (il mercato si muove insieme), quindi il t-statistico è un po' ottimistico. La lista è composta da titoli noti e ancora quotati, cioè già sopravvissuti: questo favorisce le strategie long. Ogni prova con impostazioni diverse aumenta il rischio di trovare un risultato buono per caso: conta la seconda metà, non la prima. Risultati passati non garantiscono quelli futuri. Non è un consiglio di investimento.</div></div>`;
