@@ -912,6 +912,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <div id="btResultsWrap" style="display:none;">
               <div id="btStatsWrap" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;"></div>
               <div style="height:280px;margin-bottom:16px;"><canvas id="btEquityChart"></canvas></div>
+              <div id="btChartBox" style="margin-bottom:16px;"></div>
               <div style="margin-bottom:10px;"><button class="btn" onclick="exportBacktestToExcel()">📥 SCARICA EXCEL (trade + equity curve)</button></div>
               <div id="btTradesWrap" style="overflow-x:auto;max-height:420px;overflow-y:auto;"></div>
             </div>
@@ -924,6 +925,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <button class="btn primary" onclick="compareStrategies()">🆚 CONFRONTA STRATEGIE SELEZIONATE</button>
             <div id="stratCompareStatus" style="font-size:11px;color:var(--gold);margin:10px 0;"></div>
             <div id="stratCompareWrap" style="overflow-x:auto;"></div>
+            <div id="cmpChartBox" style="margin-top:14px;"></div>
           </div>
         </div>
         <div class="panel" data-owner-only data-sub="lab">
@@ -11387,6 +11389,8 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
   const breakevenR = profile.breakevenR;
 
   const trades=[];
+  const scoreSeries=[]; // punteggio 0-100 nei giorni "a mercato flat" (serve al grafico del backtest)
+  let entryScore=null, entryComps=null, stop0=null;
   let capital=startCapital;
   const equityCurve=[{date:dates[warmup], value:capital}];
   let inPosition=false, entryIdx=null, entryPrice=null, stop=null, target=null, shares=null;
@@ -11439,7 +11443,8 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
         capital += pnl;
         trades.push({
           entryDate:fmtBtDate(dates[entryIdx]), exitDate:fmtBtDate(dates[i]), entryPrice, exitPrice, stop,
-          pnl, pnlPct: pnl/(entryPrice*shares)*100, commission, exitReason, capitalAfter:capital
+          pnl, pnlPct: pnl/(entryPrice*shares)*100, commission, exitReason, capitalAfter:capital,
+          entryIdx, exitIdx:i, stop0, target, dir:direction, entryScore, entryComps, initialRisk
         });
         equityCurve.push({date:dates[i], value:capital});
         inPosition=false;
@@ -11454,6 +11459,7 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
     };
     let res;
     try{ res=computeEntryScoreCore(dataSlice,direction,horizon,weightOverrides); }catch(e){ res=null; }
+    if(res && res.score!=null) scoreSeries.push({i, score:res.score});
     if(res && res.score!=null && res.score>=threshold && res.stop!=null){
       // Entra all'APERTURA della barra successiva — mai al prezzo di
       // chiusura del giorno del segnale, per evitare il bias di guardare
@@ -11462,7 +11468,8 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
       if(nextOpen==null) continue;
       const risk=Math.abs(nextOpen-res.stop);
       if(risk<=0) continue;
-      entryIdx=i+1; entryPrice=nextOpen; stop=res.stop;
+      entryIdx=i+1; entryPrice=nextOpen; stop=res.stop; stop0=res.stop; entryScore=res.score;
+      entryComps=(res.components||[]).map(c=>({label:c.label,weight:c.weight,val:c.val}));
       target = isTrailing ? null : (direction==="long" ? entryPrice+targetR*risk : entryPrice-targetR*risk);
       initialRisk=risk; beDone=false; extremePrice=null;
       lastATR = res.atr!=null ? res.atr : risk; // fallback: se l'ATR non è disponibile, usa il rischio iniziale
@@ -11492,7 +11499,8 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
     capital += pnl;
     trades.push({
       entryDate:fmtBtDate(dates[entryIdx]), exitDate:fmtBtDate(dates[n-1]), entryPrice, exitPrice:lastPrice, stop,
-      pnl, pnlPct: pnl/(entryPrice*shares)*100, commission, exitReason:"Fine storico (posizione ancora aperta)", capitalAfter:capital
+      pnl, pnlPct: pnl/(entryPrice*shares)*100, commission, exitReason:"Fine storico (posizione ancora aperta)", capitalAfter:capital,
+      entryIdx, exitIdx:n-1, stop0, target, dir:direction, entryScore, entryComps, initialRisk
     });
     equityCurve.push({date:dates[n-1], value:capital});
   }
@@ -11514,13 +11522,119 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
   const totalCommissions = trades.reduce((s,t)=>s+(t.commission||0),0);
 
   return {
-    trades, equityCurve,
+    trades, equityCurve, scoreSeries, direction, threshold, warmup,
     periodFrom:fmtBtDate(dates[warmup]), periodTo:fmtBtDate(dates[n-1]),
     stats:{ capitaleFinale:capital, rendimentoTotalePct:totalReturnPct, cagr, nTrade:trades.length, winRate,
       profitFactor:profitFactor===Infinity?null:profitFactor, maxDrawdownPct:maxDD, avgWin, avgLoss, totalCommissions }
   };
 }
 
+// ── Grafico del backtest: candele + ingressi/uscite + stop/target + SMA + punteggio ──
+window._btCh=window._btCh||{};
+function btTs(s){ return Math.floor(Date.parse(String(s).slice(0,10)+"T00:00:00Z")/1000); }
+function drawBtChartPanel(boxId,S,R,title){
+  const box=el(boxId); if(!box||!S||!R||!R.trades) return;
+  const old=window._btCh[boxId]; if(old){ try{old.c1.remove();}catch(e){} try{old.c2.remove();}catch(e){} delete window._btCh[boxId]; }
+  const n=S.closes.length, ds=S.dates.map(d=>btTs(fmtBtDate(d))), cur=S.currency||"";
+  const T=R.trades, long=R.direction==="long";
+  // diagnosi: dove si perdono i trade
+  const stops=T.filter(t=>/^Stop/.test(t.exitReason)), tgts=T.filter(t=>/^Target/.test(t.exitReason));
+  const quick=stops.filter(t=>t.exitIdx-t.entryIdx<=3).length;
+  const avgBars=T.length?T.reduce((s,t)=>s+(t.exitIdx-t.entryIdx),0)/T.length:0;
+  const gapS=stops.filter(t=>long?t.exitPrice<t.stop0*0.995:t.exitPrice>t.stop0*1.005).length;
+  const diag=`<b>${T.length}</b> trade · Target <b style="color:#00d4b8;">${tgts.length}</b> · Stop <b style="color:#ff6b6b;">${stops.length}</b> (${T.length?(stops.length/T.length*100).toFixed(0):0}%) · altre uscite ${T.length-tgts.length-stops.length} · stop colpiti entro 3 barre dall'ingresso: <b>${quick}</b> · durata media ${avgBars.toFixed(1)} barre`;
+  const id=s=>boxId+"_"+s;
+  box.innerHTML=`
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+      <span style="font-size:12px;font-weight:800;color:var(--gold);">📈 ${title}</span>
+      <span style="flex:1;"></span>
+      <button class="btn ghost" style="font-size:10px;padding:2px 8px;" onclick="btRange('${boxId}',90)">3M</button>
+      <button class="btn ghost" style="font-size:10px;padding:2px 8px;" onclick="btRange('${boxId}',365)">1A</button>
+      <button class="btn ghost" style="font-size:10px;padding:2px 8px;" onclick="btRange('${boxId}',1095)">3A</button>
+      <button class="btn ghost" style="font-size:10px;padding:2px 8px;" onclick="btRange('${boxId}',0)">Tutto</button>
+      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma50")}" checked onchange="btToggle('${boxId}')"> SMA 50</label>
+      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma200")}" checked onchange="btToggle('${boxId}')"> SMA 200</label>
+      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv")}" checked onchange="btToggle('${boxId}')"> Stop/Target</label>
+    </div>
+    <div style="font-size:10px;color:var(--dim);margin-bottom:6px;">▲/▼ ingresso (numero = punteggio) · ● uscita (TP = target, SL = stop, BE = stop spostato) · linea rossa = stop iniziale · linea verde = target · sotto: punteggio 0-100 con la soglia gialla (cerchi = giorno del segnale).</div>
+    <div id="${id("p")}" style="height:380px;"></div>
+    <div id="${id("s")}" style="height:130px;margin-top:2px;"></div>
+    <div style="font-size:11px;margin:8px 0;color:var(--txt);">🔎 ${diag}</div>
+    <div id="${id("info")}" style="font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);">Clicca su un trade nel grafico o nella tabella sotto per vedere perché è entrato e come è andata.</div>`;
+  const opt=h=>({width:box.clientWidth||800,height:h,layout:{background:{color:"#111827"},textColor:"#7d8aa3"},grid:{vertLines:{color:"#1e2d45"},horzLines:{color:"#1e2d45"}},timeScale:{borderColor:"#1e2d45",timeVisible:false},rightPriceScale:{borderColor:"#1e2d45"}});
+  const c1=LightweightCharts.createChart(el(id("p")),opt(380)), c2=LightweightCharts.createChart(el(id("s")),opt(130));
+  const cs=c1.addCandlestickSeries({upColor:"#00d4b8",downColor:"#ff6b6b",borderUpColor:"#00d4b8",borderDownColor:"#ff6b6b",wickUpColor:"#00d4b8",wickDownColor:"#ff6b6b"});
+  const cd=[]; for(let i=0;i<n;i++){ if(S.opens[i]!=null&&S.closes[i]!=null) cd.push({time:ds[i],open:S.opens[i],high:S.highs[i],low:S.lows[i],close:S.closes[i]}); }
+  cs.setData(cd);
+  const mkSma=(p,col)=>{ const a=smaSeriesCalc(S.closes,p), ser=c1.addLineSeries({color:col,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+    const d=[]; for(let i=0;i<n;i++) if(a[i]!=null) d.push({time:ds[i],value:a[i]}); return {ser,d}; };
+  const s50=mkSma(50,"#4fa3ff"), s200=mkSma(200,"#c084fc");
+  const lineSer=col=>c1.addLineSeries({color:col,lineWidth:1,lineStyle:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+  const stopSer=lineSer("#ff6b6b"), tpSer=lineSer("#00d4b8");
+  const stopD=[], tpD=[];
+  T.forEach(t=>{ const a=ds[t.entryIdx]; let b=ds[t.exitIdx]; if(b<=a) b=a+3600;
+    if(t.stop0!=null){ stopD.push({time:a,value:t.stop0},{time:b,value:t.stop0},{time:b+43200}); }
+    if(t.target!=null){ tpD.push({time:a,value:t.target},{time:b,value:t.target},{time:b+43200}); } });
+  // markers
+  const mk=[];
+  T.forEach((t,k)=>{
+    mk.push(long?{time:ds[t.entryIdx],position:"belowBar",shape:"arrowUp",color:"#00d4b8",text:String(t.entryScore!=null?t.entryScore:"")}
+                :{time:ds[t.entryIdx],position:"aboveBar",shape:"arrowDown",color:"#ff6b6b",text:String(t.entryScore!=null?t.entryScore:"")});
+    const r=t.exitReason||"", isT=/^Target/.test(r), isS=/^Stop/.test(r), be=/breakeven/.test(r);
+    mk.push({time:ds[t.exitIdx],position:long?"aboveBar":"belowBar",shape:"circle",color:isT?"#00d4b8":isS?(be?"#ffd23f":"#ff6b6b"):"#9aa4b2",text:isT?"TP":isS?(be?"BE":"SL"):"•"});
+  });
+  mk.sort((a,b)=>a.time-b.time); cs.setMarkers(mk);
+  // pannello punteggio
+  const sc=c2.addLineSeries({color:"#4fa3ff",lineWidth:1,priceLineVisible:false,lastValueVisible:true,
+    autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})});
+  const sd=[]; (R.scoreSeries||[]).forEach(p=>{ sd.push({time:ds[p.i],value:p.score}); });
+  sc.setData(sd);
+  sc.createPriceLine({price:R.threshold,color:"#ffd23f",lineStyle:2,lineWidth:1,axisLabelVisible:true,title:"soglia"});
+  const sm=[]; T.forEach(t=>{ if(t.entryIdx>0) sm.push({time:ds[t.entryIdx-1],position:"inBar",shape:"circle",color:"#00d4b8"}); });
+  sm.sort((a,b)=>a.time-b.time); sc.setMarkers(sm);
+  const reg={c1,c2,cs,s50,s200,stopSer,tpSer,stopD,tpD,ds,n,R,S,T,boxId,warm:R.warmup||0};
+  window._btCh[boxId]=reg;
+  btToggle(boxId);
+  // sincronizza i due grafici
+  let lock=false;
+  const sync=(from,to)=>r=>{ if(!r||lock) return; lock=true; try{ to.timeScale().setVisibleRange(r); }catch(e){} lock=false; };
+  c1.timeScale().subscribeVisibleTimeRangeChange(sync(c1,c2));
+  c2.timeScale().subscribeVisibleTimeRangeChange(sync(c2,c1));
+  c1.subscribeClick(p=>{ if(!p||p.time==null) return; const t=p.time;
+    let k=T.findIndex(x=>ds[x.entryIdx]<=t&&t<=ds[x.exitIdx]+86400);
+    if(k<0){ let best=1e18; T.forEach((x,j)=>{ const d=Math.min(Math.abs(ds[x.entryIdx]-t),Math.abs(ds[x.exitIdx]-t)); if(d<best){best=d;k=j;} }); if(best>20*86400) return; }
+    btShowTrade(boxId,k); });
+  btRange(boxId,365);
+}
+window.btToggle=function(boxId){
+  const g=window._btCh[boxId]; if(!g) return; const on=s=>{ const c=el(boxId+"_"+s); return c&&c.checked; };
+  g.s50.ser.setData(on("sma50")?g.s50.d:[]); g.s200.ser.setData(on("sma200")?g.s200.d:[]);
+  g.stopSer.setData(on("lv")?g.stopD:[]); g.tpSer.setData(on("lv")?g.tpD:[]);
+};
+window.btRange=function(boxId,days){
+  const g=window._btCh[boxId]; if(!g) return;
+  const last=g.ds[g.n-1], first=g.ds[Math.min(g.warm,g.n-1)];
+  try{ g.c1.timeScale().setVisibleRange({from:days?Math.max(first,last-days*86400):first, to:last+5*86400}); }catch(e){}
+};
+window.btShowTrade=function(boxId,k){
+  const g=window._btCh[boxId]; if(!g||!g.T[k]) return; const t=g.T[k], cur=g.S.currency||"";
+  const f=v=>v==null?"—":Number(v).toFixed(2), dir=t.dir==="long"?1:-1;
+  const Rm=t.initialRisk>0?((t.exitPrice-t.entryPrice)*dir/t.initialRisk):null;
+  const comps=(t.entryComps||[]).filter(c=>c.val!=null).map(c=>{ const col=c.val>=60?"#00d4b8":c.val>=40?"#ffd23f":"#ff6b6b";
+    return `<div style="display:flex;align-items:center;gap:6px;font-size:10px;"><span style="width:190px;color:var(--dim);">${c.label} <span style="opacity:.7;">(peso ${c.weight})</span></span><span style="flex:1;max-width:160px;height:6px;background:#1e2d45;border-radius:3px;"><span style="display:block;height:6px;width:${Math.max(0,Math.min(100,c.val))}%;background:${col};border-radius:3px;"></span></span><b style="width:28px;text-align:right;color:${col};">${Math.round(c.val)}</b></div>`; }).join("");
+  el(boxId+"_info").innerHTML=`<div style="color:var(--txt);margin-bottom:6px;"><b>Trade #${k+1}</b> · ${t.dir==="long"?"Long":"Short"} · ingresso <b>${t.entryDate}</b> a ${cur} ${f(t.entryPrice)} · stop iniziale ${f(t.stop0)} · target ${t.target!=null?f(t.target):"trailing"} · uscita <b>${t.exitDate}</b> a ${cur} ${f(t.exitPrice)} (${t.exitReason}) · <b style="color:${t.pnl>=0?"#00d4b8":"#ff6b6b"};">${t.pnl>=0?"+":""}${t.pnl.toFixed(0)} ${cur} (${t.pnlPct>=0?"+":""}${t.pnlPct.toFixed(1)}%)</b>${Rm!=null?` · <b>${Rm>=0?"+":""}${Rm.toFixed(2)}R</b>`:""} · durata ${t.exitIdx-t.entryIdx} barre · punteggio all'ingresso <b>${t.entryScore}</b>/100</div>${comps?`<div style="display:grid;gap:3px;">${comps}</div>`:""}`;
+  const a=g.ds[t.entryIdx], b=g.ds[t.exitIdx];
+  try{ g.c1.timeScale().setVisibleRange({from:a-70*86400,to:b+40*86400}); }catch(e){}
+};
+window.btFocusTrade=function(boxId,k){ btShowTrade(boxId,k); const b=el(boxId); if(b) b.scrollIntoView({behavior:"smooth",block:"start"}); };
+window.btResizeAll=function(){ Object.values(window._btCh).forEach(g=>{ const w=el(g.boxId).clientWidth; if(w>0){ try{g.c1.applyOptions({width:w});g.c2.applyOptions({width:w});}catch(e){} } }); };
+window.addEventListener("resize",()=>{ try{ btResizeAll(); }catch(e){} });
+window.showCmpChart=function(id){
+  const L=LAST_STRATEGY_COMPARE; if(!L||!STOCK||L.ticker!==STOCK.ticker) return;
+  const r=L.rows.find(x=>x.id===id); if(!r||r.result.error) return;
+  drawBtChartPanel("cmpChartBox",STOCK,r.result,"Strategia: "+r.label+" — "+STOCK.ticker);
+  el("cmpChartBox").scrollIntoView({behavior:"smooth",block:"start"});
+};
 window.runStrategyBacktest=function(){
   if(!STOCK){ el("btStatus").textContent="Analizza prima un titolo"; return; }
   const direction=el("btDirection").value;
@@ -11617,7 +11731,7 @@ window.runStrategyBacktest=function(){
     trades.slice().reverse().forEach((t,ri)=>{
       const i=trades.length-1-ri;
       const pnlColor=t.pnl>0?"#00d4b8":"#ff6b6b";
-      h+=`<tr>
+      h+=`<tr style="cursor:pointer;" title="Clicca per vederlo sul grafico" onclick="btFocusTrade('btChartBox',${i})">
         <td>${i+1}</td><td>${t.entryDate}</td><td>${t.exitDate}</td>
         <td>${STOCK.currency} ${t.entryPrice.toFixed(2)}</td><td>${STOCK.currency} ${t.exitPrice.toFixed(2)}</td>
         <td style="color:var(--dim);">${STOCK.currency} ${t.stop.toFixed(2)}</td>
@@ -11628,6 +11742,7 @@ window.runStrategyBacktest=function(){
     });
     h+="</table>";
     el("btTradesWrap").innerHTML=h;
+    try{ drawBtChartPanel("btChartBox",STOCK,result,`Backtest ${STOCK.ticker} — ${direction==="long"?"Long":"Short"}, soglia ${threshold}`); }catch(e){ console.error("grafico backtest",e); }
     // Ridisegna il grafico principale così, se la checkbox "Entrate/Uscite
     // Backtest" è già attiva, i trade appena calcolati compaiono subito.
     drawICTCanvasOverlay();
@@ -11739,7 +11854,7 @@ function renderStrategyCompareTable(){
       <td style="color:${s.rendimentoTotalePct>=0?'#00d4b8':'#ff6b6b'};">${s.rendimentoTotalePct>=0?"+":""}${s.rendimentoTotalePct.toFixed(1)}%</td>
       <td style="color:${s.maxDrawdownPct<=15?'#00d4b8':s.maxDrawdownPct<=30?'#ffd23f':'#ff6b6b'};">-${s.maxDrawdownPct.toFixed(1)}%</td>
       <td>${STOCK.currency} ${s.capitaleFinale.toFixed(0)}</td>
-      <td>${saveBtn}</td>
+      <td>${saveBtn} <button class="btn ghost" style="font-size:9px;padding:3px 8px;" onclick="showCmpChart('${r.id}')">📈 Grafico</button></td>
     </tr>`;
   });
   h+="</table>";
@@ -11942,6 +12057,7 @@ window.setStrategySub=function(k){
   // Backtest e Confronto stanno nel blocco dei risultati: se non è ancora stato calcolato, lo calcola
   if((k==="bt"||k==="cmp")&&STOCK){ const w=el("stratResultsWrap"); if(w&&w.style.display==="none"){ try{ calcStrategy(); }catch(e){ console.error(e); } } }
   if(k==="bt"&&BT_EQUITY_CHART){ try{ BT_EQUITY_CHART.resize(); }catch(e){} }
+  setTimeout(()=>{ try{ btResizeAll(); }catch(e){} },50);
 };
 // ── Card "Cosa fa l'azienda" (solo owner): profilo Yahoo già disponibile in quoteSummary ──
 window._coProf=window._coProf||{};
