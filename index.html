@@ -1125,6 +1125,12 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           <div id="pfSelWrap" style="overflow-x:auto;"></div>
           <div id="pfRobWrap" style="overflow-x:auto;margin-top:12px;"></div>
           <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">🏭 ROTAZIONE SETTORIALE (ETF SPDR: XLK, XLF, XLV, XLY, XLP, XLE, XLI, XLB, XLU)</div>
+            <div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:8px;">Ogni fine mese si tengono i settori che hanno avuto il momentum migliore (pesi uguali) e si lasciano gli altri. Servono solo i prezzi, quindi il test sul passato è onesto e parte dal 2000: è un universo fisso di 9 settori, senza il difetto dei "titoli di oggi". Si confronta con tutti i 9 settori a pesi uguali e con l'S&amp;P 500 (SPY). Usa il capitale, il costo e le tasse indicati sopra.</div>
+            <button class="btn primary" onclick="runPfSector()">🏭 TEST ROTAZIONE SETTORIALE</button>
+            <div id="pfSecWrap" style="overflow-x:auto;margin-top:8px;"></div>
+          </div>
+          <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px;">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px;">🧪 VERIFICA DELLO SCORE SULLE TUE ANALISI PASSATE</div>
             <div style="font-size:10px;color:var(--dim);line-height:1.6;margin-bottom:8px;">Ogni titolo nello Storico ha lo score (e i suoi componenti) calcolato <b>il giorno in cui l'hai analizzato</b>. Qui si misura cosa ha fatto il titolo <b>da quel giorno a oggi</b>, rispetto all'S&amp;P 500 nello stesso periodo. Se lo score ha un valore, i titoli con score alto dovrebbero aver battuto quelli con score basso. È l'unico controllo "vero" possibile sui fondamentali: non servono dati storici dei bilanci perché lo score è stato fissato allora. Limiti: periodi diversi per titolo (dipende da quando l'hai analizzato), titoli scelti da te, spesso poche settimane.</div>
             <button class="btn primary" onclick="runScoreCheck()">🧪 VERIFICA SCORE E COMPONENTI</button>
@@ -1134,7 +1140,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px;">
             <div style="font-size:12px;font-weight:700;margin-bottom:8px;">📌 I MIEI PORTAFOGLI (andamento vero dalla data di avvio)</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-              <label style="font-size:11px;color:var(--dim);">Regola: <select id="pfRuleSel"><option value="MOM">Momentum 12-1</option><option value="MOMF">Momentum 12-1 + filtro mercato</option><option value="MINVOL">Minima volatilità</option><option value="EW">Tutti a pesi uguali</option></select></label>
+              <label style="font-size:11px;color:var(--dim);">Regola: <select id="pfRuleSel"><option value="MOM">Momentum 12-1</option><option value="SECT">Rotazione settoriale (ETF, 3 migliori)</option><option value="MOMF">Momentum 12-1 + filtro mercato</option><option value="MINVOL">Minima volatilità</option><option value="EW">Tutti a pesi uguali</option></select></label>
               <label style="font-size:11px;color:var(--dim);">Data di avvio: <input type="date" id="pfInc"></label>
               <button class="btn primary" style="font-size:11px;" onclick="pfAddPortfolio()">📌 SEGUI QUESTO PORTAFOGLIO</button>
               <button class="btn ghost" style="font-size:11px;" onclick="pfTrackUpdate()">🔄 Aggiorna andamento</button>
@@ -7724,6 +7730,25 @@ function updateHistorySector(ticker,sector){
   const idx=hist.findIndex(h=>h.ticker===ticker);
   if(idx>=0 && hist[idx].sector!==sector){ hist[idx].sector=sector; saveHistoryArr(hist); }
 }
+// ═══ REGISTRO SCORE: righe in coda, mai sovrascritte (serve a verificare nel tempo se lo score funziona) ═══
+const SCORE_LOG_KEY="score_log_v1"; let SCORE_LOG=null;
+async function scoreLogGet(){
+  if(SCORE_LOG) return SCORE_LOG; let loc=[]; try{ loc=JSON.parse(localStorage.getItem(SCORE_LOG_KEY)||"[]"); }catch(e){}
+  let cl=null; try{ cl=await cloudGet("score_log"); }catch(e){}
+  const m=new Map(); (Array.isArray(cl)?cl:[]).concat(loc).forEach(x=>{ if(x&&x.t&&x.d) m.set(x.t+"|"+String(x.d).slice(0,10),x); });
+  let seeded=false; try{ seeded=localStorage.getItem(SCORE_LOG_KEY+"_seed")==="1"; }catch(e){}
+  if(!seeded&&!(Array.isArray(cl)&&cl.length)){ // una sola volta: porta nel registro le analisi già presenti nello Storico
+    loadAnalysisHistory().forEach(h=>{ if(h.ticker&&h.analyzedAt&&h.stockScore!=null){ const k=h.ticker+"|"+String(h.analyzedAt).slice(0,10); if(!m.has(k)) m.set(k,{t:h.ticker,d:h.analyzedAt,score:h.stockScore,comp:h.scoreComponents||null,price:h.price||null,sector:h.sector||null,src:"storico"}); } });
+    try{ localStorage.setItem(SCORE_LOG_KEY+"_seed","1"); }catch(e){} }
+  SCORE_LOG=[...m.values()].sort((a,b)=>String(a.d).localeCompare(String(b.d))); scoreLogSave(); return SCORE_LOG;
+}
+function scoreLogSave(){ try{ localStorage.setItem(SCORE_LOG_KEY,JSON.stringify(SCORE_LOG)); }catch(e){} try{ Promise.resolve(cloudSet("score_log",SCORE_LOG)).catch(()=>{}); }catch(e){} }
+async function scoreLogAppend(ticker,score,comp){
+  try{ const log=await scoreLogGet(), now=new Date().toISOString(), day=now.slice(0,10), h=loadAnalysisHistory().find(x=>x.ticker===ticker);
+    const price=(typeof STOCK!=="undefined"&&STOCK&&STOCK.ticker===ticker)?STOCK.closes[STOCK.closes.length-1]:(h&&h.price)||null;
+    const i=log.findIndex(x=>x.t===ticker&&String(x.d).slice(0,10)===day), row={t:ticker,d:now,score,comp:comp||null,price,sector:(h&&h.sector)||null,src:"calcolo"};
+    if(i>=0) log[i]=row; else log.push(row); scoreLogSave(); }catch(e){ console.warn("score log",e); }
+}
 function updateHistoryScore(ticker,score,components){
   // Aggiorna il punteggio E il dettaglio dei componenti nella riga storico
   // già esistente per questo ticker, senza toccare data/prezzo/altri campi —
@@ -7732,6 +7757,7 @@ function updateHistoryScore(ticker,score,components){
   const hist=loadAnalysisHistory();
   const idx=hist.findIndex(h=>h.ticker===ticker);
   if(idx>=0){ hist[idx].stockScore=score; hist[idx].scoreComponents=components||null; saveHistoryArr(hist); }
+  scoreLogAppend(ticker,score,components);
 }
 function saveFundamentalsToHistory(ticker, rows){
   // Salva l'intero storico multi-anno del bilancio (non solo l'ultimo anno)
@@ -12122,19 +12148,21 @@ window.runSelectionTest=async function(){
   wrap.innerHTML=h; st.textContent=`✅ Test completato su ${ok} titoli.`;
 };
 // ═══ PORTAFOGLI A REGOLE: motore di backtest/tracking su prezzi giornalieri ═══
+const PF_SECTORS=["XLK","XLF","XLV","XLY","XLP","XLE","XLI","XLB","XLU"];
 const PF_RULES={
   MOM:{name:"Momentum 12-1",col:"#00d4b8"},
+  SECT:{name:"Rotazione settoriale (3 ETF migliori)",col:"#ff9a3c"},
   MOMF:{name:"Momentum 12-1 + filtro mercato",col:"#4fa3ff"},
   MOMH:{name:"Momentum 12-1 + filtro morbido",col:"#7fd99a"},
   MINVOL:{name:"Minima volatilità",col:"#ffd23f"},
   EW:{name:"Tutti a pesi uguali",col:"#b07cff"},
   SPY:{name:"S&P 500 (SPY)",col:"#ff6b6b"}
 };
-let PF_CACHE=null, PF_CHARTS={bt:null,trk:null};
+let PF_CACHE=null, PF_CACHES={}, PF_CHARTS={bt:null,trk:null};
 const pfKey=d=>d.toISOString().slice(0,10);
 async function pfLoad(list,st){
   const key=list.join(",");
-  if(PF_CACHE&&PF_CACHE.key===key&&Date.now()-PF_CACHE.at<30*60*1000) return PF_CACHE.P;
+  if(PF_CACHES[key]&&Date.now()-PF_CACHES[key].at<30*60*1000){ PF_CACHE=PF_CACHES[key]; return PF_CACHE.P; }
   const yield_=()=>new Promise(r=>setTimeout(r,0)), all=[];
   const names=["SPY"].concat(list.filter(t=>t!=="SPY"));
   for(let k=0;k<names.length;k++){
@@ -12154,21 +12182,22 @@ async function pfLoad(list,st){
     P.tick.push(t); P.C.push(c); P.O.push(o); P.V.push(v); P.first.push(first<0?n:first);
   });
   for(let k=0;k<n-1;k++) if(M.dates[k].getUTCMonth()!==M.dates[k+1].getUTCMonth()) P.me.push(k);
-  PF_CACHE={key,at:Date.now(),P}; return P;
+  PF_CACHE={key,at:Date.now(),P}; PF_CACHES[key]=PF_CACHE; return P;
 }
-function pfEligible(P,k,liq){
+function pfEligible(P,k,liq,lb){ lb=lb||252;
   const out=[]; for(let ti=1;ti<P.tick.length;ti++){
     if(P.first[ti]>k-252) continue; const c=P.C[ti]; if(!(c[k]>0&&c[k-21]>0&&c[k-252]>0)) continue;
     let dv=0; for(let j=k-59;j<=k;j++) dv+=c[j]*P.V[ti][j]; dv/=60; if(dv<liq) continue;
-    out.push({ti,mom:c[k-21]/c[k-252]-1}); }
+    out.push({ti,mom:c[k-21]/c[k-lb]-1}); }
   return out;
 }
 function pfSelect(P,rule,k,o,held){
   if(rule==="SPY") return [{ti:0,w:1}];
-  const el=pfEligible(P,k,o.liq); if(el.length<8) return [];
-  const top=Math.max(1,Math.ceil(el.length*o.top));
+  const el=pfEligible(P,k,o.liq,o.lb); if(el.length<(o.minN||8)) return [];
+  const top=o.topN?Math.min(o.topN,el.length):Math.max(1,Math.ceil(el.length*o.top));
   const eq=(a,f)=>a.map(x=>({ti:x.ti,w:(f||1)/a.length}));
   if(rule==="EW") return eq(el);
+  if(rule==="SECT") rule="MOM";
   if(rule==="MOM"||rule==="MOMF"||rule==="MOMH"){
     let f=1;
     if(rule!=="MOM"){ const c=P.C[0]; if(k<200) return []; let sm=0; for(let j=k-199;j<=k;j++) sm+=c[j];
@@ -12252,7 +12281,7 @@ window.runPfBacktest=async function(){
 window.pfFillFromHistory=function(){
   const h=loadAnalysisHistory(), set=[...new Set(h.map(x=>(x.ticker||"").toUpperCase()).filter(t=>t&&!t.startsWith("^")&&!/=X$|=F$/.test(t)))];
   if(!set.length){ el("pfStatus").textContent="Lo Storico è vuoto."; return; }
-  el("pfUni").value=set.join(", "); PF_CACHE=null; el("pfStatus").textContent=`📚 ${set.length} titoli dallo Storico caricati nella lista (esclusi indici e cambi). Premi "Calcola" per scaricarli.`;
+  el("pfUni").value=set.join(", "); PF_CACHE=null; PF_CACHES={}; el("pfStatus").textContent=`📚 ${set.length} titoli dallo Storico caricati nella lista (esclusi indici e cambi). Premi "Calcola" per scaricarli.`;
 };
 window.runPfRobust=async function(){
   const st=el("pfStatus"); window._mtStop=false; const o=pfParams();
@@ -12299,7 +12328,8 @@ window.runPfRobust=async function(){
 };
 window.runScoreCheck=async function(){
   const st=el("scStatus"), wrap=el("scWrap"); window._mtStop=false; const yield_=()=>new Promise(r=>setTimeout(r,0));
-  const hist=loadAnalysisHistory().filter(h=>h.ticker&&h.analyzedAt&&h.stockScore!=null&&!String(h.ticker).startsWith("^"));
+  const logAll=await scoreLogGet(), seen=new Set();
+  const hist=logAll.filter(x=>x.t&&x.d&&x.score!=null&&!String(x.t).startsWith("^")).map(x=>({ticker:x.t,analyzedAt:x.d,stockScore:x.score,scoreComponents:x.comp})).filter(x=>{ const k=x.ticker+"|"+String(x.analyzedAt).slice(0,7); if(seen.has(k)) return false; seen.add(k); return true; });
   if(hist.length<10){ st.textContent=`Servono almeno 10 titoli con score nello Storico (ne ho trovati ${hist.length}).`; return; }
   const now=Date.now(), minDays=15; let spy;
   try{ spy=parseYahooResult(await fetchYahoo("SPY","max","1d",0,Math.floor(now/1000))); }catch(e){ st.textContent="⚠️ SPY non scaricabile: "+(e.message||e); return; }
@@ -12329,8 +12359,28 @@ window.runScoreCheck=async function(){
   let h=`<table style="font-size:11px;"><tr><th>Cosa si misura</th><th>Titoli</th><th>Correlazione con il rendimento extra (Spearman)</th><th>Terzo con valori più alti: extra vs S&amp;P</th><th>Terzo con valori più bassi: extra vs S&amp;P</th><th>Differenza alti − bassi</th><th>t-stat</th><th>% che batte l'S&amp;P (alti / bassi)</th></tr>`;
   out.forEach(([c,x])=>{ if(!x) return; const sig=x.tstat!=null&&Math.abs(x.tstat)>=2;
     h+=`<tr><td style="font-weight:${c==="stockScore"?700:400};">${names[c]}</td><td>${x.n}</td><td>${f(x.rho,2)}</td><td>${f(x.top,1,"%")}</td><td>${f(x.bot,1,"%")}</td><td style="color:${x.diff>=0?"#00d4b8":"#ff6b6b"};font-weight:700;">${f(x.diff,1,"%")}</td><td style="font-weight:${sig?700:400};">${f(x.tstat,1)}</td><td>${x.topWin.toFixed(0)}% / ${x.botWin.toFixed(0)}%</td></tr>`; });
-  h+=`</table><div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">Titoli usati: <b>${rows.length}</b> su ${hist.length} · giorni dall'analisi: minimo ${ds[0].toFixed(0)}, mediano ${ds[Math.floor(ds.length/2)].toFixed(0)}, massimo ${ds[ds.length-1].toFixed(0)} · rendimento extra medio di tutti rispetto all'S&amp;P 500: <b>${f(mean(rows.map(r=>r.ex)),1,"%")}</b>.<br><span style="color:var(--dim);">Come leggere: "extra" è il rendimento del titolo dal giorno dell'analisi a oggi meno quello dell'S&amp;P 500 nello stesso periodo. Un componente è utile se i titoli con valori alti battono quelli con valori bassi in modo netto (t-stat oltre 2 in valore assoluto, differenza dello stesso segno atteso). Con pochi titoli e periodi di poche settimane il rumore è grande: un t-stat tra -2 e 2 non si distingue dal caso. I periodi diversi tra titoli distorcono il confronto: vale come indizio, non come prova.</span></div>`;
+  h+=`</table><div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">Osservazioni usate: <b>${rows.length}</b> su ${hist.length} nel registro (al massimo una per titolo al mese) · giorni dall'analisi: minimo ${ds[0].toFixed(0)}, mediano ${ds[Math.floor(ds.length/2)].toFixed(0)}, massimo ${ds[ds.length-1].toFixed(0)} · rendimento extra medio di tutti rispetto all'S&amp;P 500: <b>${f(mean(rows.map(r=>r.ex)),1,"%")}</b>.<br><span style="color:var(--dim);">Come leggere: "extra" è il rendimento del titolo dal giorno dell'analisi a oggi meno quello dell'S&amp;P 500 nello stesso periodo. Un componente è utile se i titoli con valori alti battono quelli con valori bassi in modo netto (t-stat oltre 2 in valore assoluto, differenza dello stesso segno atteso). Con pochi titoli e periodi di poche settimane il rumore è grande: un t-stat tra -2 e 2 non si distingue dal caso. I periodi diversi tra titoli distorcono il confronto: vale come indizio, non come prova.</span></div>`;
   wrap.innerHTML=h; st.textContent=`✅ Verifica completata su ${rows.length} titoli.`;
+};
+window.runPfSector=async function(){
+  const st=el("pfStatus"); window._mtStop=false; const o=pfParams(), P=await pfLoad(PF_SECTORS,st); if(!P) return;
+  let startK=-1; for(const k of P.me){ if(k<260) continue; if(pfEligible(P,k,0).length>=PF_SECTORS.length){ startK=k; break; } }
+  if(startK<0){ st.textContent="Storico ETF insufficiente."; return; }
+  const yield_=()=>new Promise(r=>setTimeout(r,5)), TAX=0.26, base={startK,capital:o.capital,cost:o.cost,top:0.34,liq:0,minN:5,topN:3,lb:252};
+  const f=(v,d=1,sf="")=>v==null||!isFinite(v)?"—":(v>=0&&sf==="%"?"+":"")+v.toFixed(d)+sf;
+  const C=[["Tutti i 9 settori a pesi uguali","EW",{},0],["Tutti i 9 settori a pesi uguali · con tasse 26%","EW",{tax:TAX},0],["S&P 500 (SPY)","SPY",{},0],
+    ["3 migliori · momentum 12-1","MOM",{},1],["3 migliori · momentum 12-1 · con tasse 26%","MOM",{tax:TAX},1],["3 migliori · momentum 6-1","MOM",{lb:126},1],
+    ["2 migliori · momentum 12-1","MOM",{topN:2},1],["4 migliori · momentum 12-1","MOM",{topN:4},1],
+    ["3 migliori · 12-1 + filtro mercato","MOMF",{},1],["3 migliori · 12-1 · trimestrale con isteresi + tasse 26%","MOM",{every:3,keep:0.67,tax:TAX},1]];
+  const half=(r,second)=>{ const n=r.nav.length, a=second?Math.floor(n/2):0, b=second?n-1:Math.floor(n/2)-1, c0=a===0?o.capital:r.nav[a-1], yrs=(P.ts[r.idx0+b]-P.ts[r.idx0+(a===0?0:a-1)])/(365.25*864e5); return (Math.pow(r.nav[b]/c0,1/yrs)-1)*100; };
+  const R=[]; for(const [lab,rule,ov,sel] of C){ st.textContent=`⏳ ${lab}...`; await yield_(); const r=pfSim(P,rule,Object.assign({},base,ov)); R.push({lab,rule,ov,r,s:pfStats(P,r,o.capital),sel}); }
+  const ewG=R[0].s, ewN=R[1].s;
+  let h=`<table style="font-size:11px;"><tr><th>Scenario</th><th>CAGR lordo</th><th>CAGR dopo tasse</th><th>Max drawdown</th><th>Sharpe</th><th>Giro all'anno</th><th>Dopo tasse vs 9 settori a pesi uguali</th><th>CAGR 1ª metà / 2ª metà</th></tr>`;
+  R.forEach(x=>{ const s=x.s; if(!s) return; const ref=x.ov.tax?ewN:ewG, d=x.sel&&ref?s.cagrNet-ref.cagrNet:null;
+    h+=`<tr style="${!x.sel?"background:rgba(79,163,255,0.08);":""}"><td${!x.sel?' style="font-weight:700;"':""}>${x.lab}</td><td>${f(s.cagr,1,"%")}</td><td style="font-weight:700;">${f(s.cagrNet,1,"%")}</td><td>-${s.dd.toFixed(0)}%</td><td>${f(s.sharpe,2)}</td><td>${s.turn==null?"—":Math.round(s.turn*100)+"%"}</td><td style="color:${d==null?"var(--dim)":d>=0?"#00d4b8":"#ff6b6b"};font-weight:700;">${d==null?"—":f(d,1,"%")}</td><td>${f(half(x.r,false),1,"%")} / ${f(half(x.r,true),1,"%")}</td></tr>`; });
+  const cur=pfSelect(P,"MOM",P.n-1,base);
+  h+=`</table><div style="font-size:11px;margin-top:8px;line-height:1.6;">📋 Settori scelti oggi (momentum 12-1, 3 migliori): <b>${cur.length?cur.map(x=>P.tick[x.ti]).join(", "):"—"}</b>. Periodo dal ${P.dates[startK+1]} al ${P.dates[P.n-1]} (${R[0].s.yrs.toFixed(1)} anni).<br><span style="color:var(--dim);">Come leggere: conta la colonna "dopo tasse vs 9 settori a pesi uguali" e che sia positiva in entrambe le metà del periodo e per 2, 3 e 4 settori e per i due orizzonti di momentum. Se vale solo per uno scenario, è fortuna di scelta del parametro. In questo test non c'è il difetto dei titoli di oggi: i 9 settori esistevano tutti dal 1999.</span></div>`;
+  el("pfSecWrap").innerHTML=h; st.textContent="✅ Test rotazione settoriale completato.";
 };
 // ── Portafogli salvati ──
 let PF_DEFS=null;
@@ -12346,7 +12396,8 @@ async function pfSaveDefs(){
 }
 window.pfAddPortfolio=async function(){
   const o=pfParams(), rule=el("pfRuleSel").value, inc=el("pfInc").value||new Date().toISOString().slice(0,10);
-  await pfLoadDefs(); PF_DEFS.push({id:Date.now(),rule,inception:inc,capital:o.capital,cost:o.cost,top:o.top,liq:o.liq,list:o.list});
+  const extra=rule==="SECT"?{topN:3,minN:5,liq:0,list:PF_SECTORS.slice()}:{};
+  await pfLoadDefs(); PF_DEFS.push(Object.assign({id:Date.now(),rule,inception:inc,capital:o.capital,cost:o.cost,top:o.top,liq:o.liq,list:o.list},extra));
   await pfSaveDefs(); el("pfTrkStatus").textContent=`📌 Salvato: ${PF_RULES[rule].name} dal ${inc}.`; pfTrackUpdate();
 };
 window.pfDelPortfolio=async function(id){ await pfLoadDefs(); PF_DEFS=PF_DEFS.filter(d=>d.id!==id); await pfSaveDefs(); pfTrackUpdate(); };
