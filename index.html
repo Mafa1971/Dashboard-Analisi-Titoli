@@ -899,6 +899,9 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <label style="font-size:11px;color:var(--dim);">Uscita:
                 <select id="btExit"><option value="fixed">Target fisso 2R</option><option value="trail">Trailing 3×ATR (senza target)</option></select>
               </label>
+              <label style="font-size:11px;color:var(--dim);">Timing ingresso:
+                <select id="btTrig"><option value="">Subito (score ≥ soglia)</option><option value="brk">Alla rottura dello swing</option></select>
+              </label>
               <label style="font-size:11px;color:var(--dim);">Filtro time frame alti:
                 <select id="btHtf"><option value="">Nessuno</option><option value="wk">Settimanale long</option><option value="wkmo">Settimanale + Mensile long</option></select>
               </label>
@@ -11429,6 +11432,26 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
   const htfPass=i=>{ if(!hr) return true; const L=direction==="long";
     const w=L?hr.wkL[i]:hr.wkS[i], m=L?hr.moL[i]:hr.moS[i];
     return opts.htf==="wk"?w:(w&&m); };
+  // Timing strutturale (opts.trig="brk"): entra SOLO alla rottura dell'ultimo massimo di swing confermato (long) / minimo (short),
+  // con struttura coerente (minimo crescente / massimo decrescente) e prezzo oltre EMA50; una sola entrata per livello rotto.
+  // Stop = ultimo swing opposto confermato (± 0.1 ATR). Pivot confermato solo dopo K barre → nessun look-ahead.
+  const trigOn=!!(opts&&opts.trig), PK=(opts&&opts.pivK)||5;
+  let ema50=null, pivH=null, pivL=null, usedPiv=-1;
+  if(trigOn){
+    ema50=new Array(n).fill(null); const al=2/51; let e=null; for(let t=0;t<n;t++){ e=e==null?closes[t]:closes[t]*al+e*(1-al); ema50[t]=e; }
+    pivH=new Array(n).fill(false); pivL=new Array(n).fill(false);
+    for(let j=PK;j<n-PK;j++){ let h=true,l=true; for(let m=1;m<=PK;m++){ if(!(highs[j]>highs[j-m]&&highs[j]>=highs[j+m])) h=false; if(!(lows[j]<lows[j-m]&&lows[j]<=lows[j+m])) l=false; } pivH[j]=h; pivL[j]=l; }
+  }
+  const trigger=(i,atr)=>{ if(!trigOn) return {ok:true};
+    const L=direction==="long", A=L?pivH:pivL, B=L?pivL:pivH; let a=-1; const bs=[];
+    for(let j=i-PK;j>=PK&&(a<0||bs.length<2);j--){ if(a<0&&A[j]) a=j; if(B[j]&&bs.length<2) bs.push(j); }
+    if(a<0||bs.length<2||a===usedPiv) return {ok:false};
+    const lvl=L?highs[a]:lows[a], c=closes[i], pc=closes[i-1];
+    const broke=L?(c>lvl&&pc<=lvl):(c<lvl&&pc>=lvl); if(!broke) return {ok:false};
+    const okStruct=L?(lows[bs[0]]>lows[bs[1]]):(highs[bs[0]]<highs[bs[1]]); if(!okStruct) return {ok:false};
+    if(L?!(c>ema50[i]):!(c<ema50[i])) return {ok:false};
+    const st=L?lows[bs[0]]-0.1*(atr||0):highs[bs[0]]+0.1*(atr||0);
+    return {ok:true,piv:a,stop:st,lvl}; };
   const trades=[];
   const scoreSeries=[]; // punteggio 0-100 nei giorni "a mercato flat" (serve al grafico del backtest)
   let entryScore=null, entryComps=null, stop0=null;
@@ -11501,15 +11524,20 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
     let res;
     try{ res=computeEntryScoreCore(dataSlice,direction,horizon,weightOverrides); }catch(e){ res=null; }
     if(res && res.score!=null) scoreSeries.push({i, score:res.score});
-    if(res && res.score!=null && res.score>=threshold && res.stop!=null && htfPass(i)){
+    const trg=(res&&res.score!=null&&res.score>=threshold&&res.stop!=null&&htfPass(i))?trigger(i,res.atr):{ok:false};
+    if(trg.ok){
       // Entra all'APERTURA della barra successiva — mai al prezzo di
       // chiusura del giorno del segnale, per evitare il bias di guardare
       // il futuro immediato.
       const nextOpen=opens[i+1];
       if(nextOpen==null) continue;
-      const risk=Math.abs(nextOpen-res.stop);
+      const stopUse=trg.stop!=null?trg.stop:res.stop;
+      if(direction==="long"?stopUse>=nextOpen:stopUse<=nextOpen) continue;
+      const risk=Math.abs(nextOpen-stopUse);
       if(risk<=0) continue;
-      entryIdx=i+1; entryPrice=nextOpen; stop=res.stop; stop0=res.stop; entryScore=res.score;
+      if(trg.stop!=null&&res.atr!=null&&risk>5*res.atr) continue; // stop strutturale troppo lontano: setup scartato
+      if(trg.piv!=null) usedPiv=trg.piv;
+      entryIdx=i+1; entryPrice=nextOpen; stop=stopUse; stop0=stopUse; entryScore=res.score;
       entryComps=(res.components||[]).map(c=>({label:c.label,weight:c.weight,val:c.val}));
       target = isTrailing ? null : (direction==="long" ? entryPrice+targetR*risk : entryPrice-targetR*risk);
       initialRisk=risk; beDone=false; extremePrice=null;
@@ -11866,7 +11894,9 @@ window.runBtSteps=function(){
     {k:"C",label:"C · Filtro settimanale (2R)",ex:null,o:{htf:"wk"}},
     {k:"D",label:"D · Filtro sett. + mensile (2R)",ex:null,o:{htf:"wkmo"}},
     {k:"E",label:"E · Filtro settimanale + trailing",ex:TR,o:{htf:"wk"}},
-    {k:"F",label:"F · Filtro sett. + mensile + trailing",ex:TR,o:{htf:"wkmo"}}
+    {k:"F",label:"F · Filtro sett. + mensile + trailing",ex:TR,o:{htf:"wkmo"}},
+    {k:"G",label:"G · Timing: rottura swing + stop strutturale + trailing",ex:TR,o:{trig:"brk"}},
+    {k:"H",label:"H · Timing + filtro sett. + mensile + trailing",ex:TR,o:{trig:"brk",htf:"wkmo"}}
   ];
   setTimeout(()=>{
     const rows=V.map(v=>({v,r:simulateBacktestCore(STOCK,direction,horizon,threshold,startCapital,riskPct,warmup,cps,null,v.ex,v.o)}));
@@ -11918,9 +11948,9 @@ window.runStrategyBacktest=function(){
   // setTimeout per lasciar disegnare il messaggio "in corso" prima del loop
   // pesante (ricalcolo indicatori su ogni singola barra dello storico).
   setTimeout(()=>{
-    const _exitSel=el("btExit")?el("btExit").value:"fixed", _htfSel=el("btHtf")?el("btHtf").value:"";
+    const _trgSel=el("btTrig")?el("btTrig").value:"", _exitSel=el("btExit")?el("btExit").value:"fixed", _htfSel=el("btHtf")?el("btHtf").value:"";
     const result=simulateBacktestCore(STOCK, direction, horizon, threshold, startCapital, riskPct, warmup, commissionPerSide, null,
-      _exitSel==="trail"?{type:"trailing",trailingATRMult:3,targetR:null,breakevenR:null}:null, _htfSel?{htf:_htfSel}:null);
+      _exitSel==="trail"?{type:"trailing",trailingATRMult:3,targetR:null,breakevenR:null}:null, (_htfSel||_trgSel)?{htf:_htfSel||undefined,trig:_trgSel||undefined}:null);
     if(result.error){
       el("btStatus").textContent=`⚠️ ${result.error}`;
       el("btResultsWrap").style.display="none";
