@@ -453,6 +453,10 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
 
       <!-- TAB BILANCIO -->
       <div id="tabBilancio" class="tab-content">
+        <div class="panel" id="companyCard" data-owner-only>
+          <div class="panel-title">🏢 COSA FA L'AZIENDA</div>
+          <div id="companyBody" style="font-size:12px;line-height:1.6;color:var(--txt);"><span style="color:var(--dim);">Analizza un titolo per vedere il profilo.</span></div>
+        </div>
         <div class="panel">
           <div class="panel-title">📊 DATI DI MERCATO ATTUALI
             <button class="btn ghost" style="font-size:10px;" onclick="loadQuickRatios()">↻ Aggiorna</button>
@@ -822,10 +826,6 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
         </div>
 
         <div id="stratResultsWrap" style="display:none;">
-          <div class="panel" id="companyCard" data-owner-only data-sub="oggi">
-            <div class="panel-title">🏢 COSA FA L'AZIENDA</div>
-            <div id="companyBody" style="font-size:12px;line-height:1.6;color:var(--txt);"></div>
-          </div>
           <div class="panel" data-sub="oggi">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
               <div id="stratLongCard"></div>
@@ -1550,6 +1550,7 @@ window.switchTab=function(name){
   el("tabBtn"+name).classList.add("active");
   const tn = el("tn"+name); if(tn) tn.classList.add("active");
   try{ document.querySelectorAll("#sideMenu button").forEach(x=>x.classList.toggle("active",x.dataset.st===name)); }catch(e){}
+  if(name==="Bilancio" && STOCK){ try{ loadCompanyCard(); }catch(e){} }
   if(name==="Stagionalita" && STOCK){ renderSeasonality(); renderSeasonalForecast(); }
   if(name==="Bilancio" && STOCK && typeof LAST_FUND_ROWS!=="undefined" && LAST_FUND_ROWS && window._fundTicker===STOCK.ticker){
     setTimeout(()=>{ try{ renderFairValueSolidity(LAST_FUND_ROWS); renderPriceFundamentalsChart(LAST_FUND_ROWS); renderValueGeneration(LAST_FUND_ROWS); renderPiotroski(LAST_FUND_ROWS); }catch(e){ console.error("Bilancio redraw:",e); } },30);
@@ -11986,7 +11987,7 @@ window.coSummaryIT=async function(){
     out.innerHTML=`<div style="font-size:12px;line-height:1.6;border-left:2px solid var(--gold);padding-left:10px;">${text.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</div>`; st.textContent="";
   }catch(e){ st.textContent="❌ "+e.message; }
 };
-window.calcStrategy=function(){ try{ setTimeout(loadCompanyCard,0); }catch(e){}
+window.calcStrategy=function(){
   if(!STOCK){ el("stratStatus").textContent="Analizza prima un titolo"; return; }
   const horizon=el("stratHorizon").value;
   const long=computeEntryScore("long",horizon);
