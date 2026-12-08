@@ -730,73 +730,6 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <button class="btn" onclick="runClassicLab()" title="Rileva sullo storico breakout da congestione, pivot point e livelli di Fibonacci e verifica se hanno avuto un vantaggio statistico (scoperta/test + correzione test multipli)">🧬 LABORATORIO PATTERN CLASSICI</button>
             <div id="clsLab" style="display:none;font-size:11px;line-height:1.55;margin-top:8px;"></div>
           </div>
-          <div class="panel" data-owner-only>
-            <div class="panel-title">📐 SIMULATORE Z-SCORE (backtest bidirezionale)</div>
-            <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Z-score dei residui della regressione (logaritmica) su N candele. Si confrontano due regole: <b>incrocio</b> (si entra nella direzione del movimento quando Z supera ±soglia) e <b>rientro</b> (si entra contro il movimento quando Z rientra dentro ±soglia). Ingresso all'apertura della seduta successiva al segnale, stop a multiplo di ATR, rischio fisso per operazione, costi inclusi.</div>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
-              <label>Finestra (candele)<br><input id="zsW" type="number" value="50" min="20" max="504" style="width:70px;"></label>
-              <label>Soglia ±Z<br><input id="zsThr" type="number" value="2" step="0.25" min="1" max="4" style="width:60px;"></label>
-              <label>Storico (anni)<br><select id="zsYears"><option value="3" selected>3</option><option value="5">5</option><option value="10">10</option><option value="99">tutto</option></select></label>
-              <label>Uscita<br><select id="zsExit"><option value="zero">Z torna a 0</option><option value="opp">Z alla banda opposta</option><option value="time">Dopo 20 candele</option><option value="trail">Trailing stop (ATR)</option></select></label>
-              <label>Trailing (× ATR)<br><input id="zsTrailK" type="number" value="3" step="0.5" min="1" max="8" style="width:60px;"></label>
-              <label>Direzioni<br><select id="zsDirs"><option value="both" selected>Long e Short</option><option value="long">Solo Long</option><option value="short">Solo Short</option></select></label>
-              <label>Filtro di trend<br><select id="zsTrend"><option value="none" selected>nessuno</option><option value="sma200">Long sopra SMA200, Short sotto</option></select></label>
-              <label>Stop (× ATR14)<br><input id="zsStop" type="number" value="2" step="0.5" min="0.5" max="6" style="width:60px;"></label>
-              <label>Capitale ($)<br><input id="zsCap" type="number" value="10000" style="width:80px;"></label>
-              <label>Rischio per operazione (%)<br><input id="zsRisk" type="number" value="1" step="0.25" min="0.1" max="5" style="width:60px;"></label>
-              <label>Costi per lato (%)<br><input id="zsCost" type="number" value="0.05" step="0.01" min="0" max="1" style="width:60px;"></label>
-              <button class="btn primary" onclick="runZScoreSim()">▶ ESEGUI SIMULAZIONE</button>
-            </div>
-            <div id="zsOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
-            <div style="margin-top:14px;border-top:1px dashed var(--line);padding-top:10px;">
-              <div style="font-weight:700;color:var(--gold);margin-bottom:4px;">🌍 TEST SU MOLTI TITOLI</div>
-              <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">Applica le stesse impostazioni di sopra (finestra, soglia, uscita, stop, direzioni, filtro) a ogni titolo della lista, somma tutte le operazioni e le divide in due metà nel tempo: la prima per scoprire, la seconda per verificare. I titoli sono scaricati uno alla volta: servono alcuni minuti. Modifica pure la lista (tickers separati da virgola o a capo).</div>
-              <textarea id="zsList" rows="4" style="width:100%;font-size:11px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, NFLX, AVGO, JPM, BAC, V, MA, UNH, JNJ, PFE, PG, KO, PEP, WMT, COST, HD, MCD, NKE, DIS, XOM, CVX, CAT, BA, INTC, CSCO, ENI.MI, ISP.MI, UCG.MI, ENEL.MI, STLAM.MI, RACE.MI, G.MI, LDO.MI, TRN.MI, PRY.MI</textarea>
-              <div style="margin:6px 0;"><label style="font-size:11px;">Regola: <select id="zsMultiRule"><option value="brk" selected>Incrocio (entra nella direzione)</option><option value="rev">Rientro (entra contro)</option></select></label> <label style="font-size:11px;" title="Ripete il test con ingressi a date casuali (stesso filtro di trend, stesso stop e stessa uscita) per capire quanto vale il segnale Z rispetto al semplice stare sul mercato"><input type="checkbox" id="zsCtl" checked> controllo con ingressi casuali</label> <button class="btn primary" onclick="runZSMulti()">▶ TESTA TUTTI I TITOLI</button> <button class="btn" onclick="window._zsStop=true">⏹ Ferma</button></div>
-              <div id="zsMultiOut" style="display:none;font-size:11px;line-height:1.55;"></div>
-            </div>
-          </div>
-        <div class="panel" data-owner-only>
-          <div class="panel-title">🏁 TEST MOMENTUM (selezione dei titoli per forza relativa)</div>
-          <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Ogni fine mese si ordinano i titoli della lista per rendimento degli ultimi N mesi (saltando l'ultimo mese) e si tengono i migliori, a pesi uguali, fino al mese dopo. Il confronto è con: tutti i titoli a pesi uguali, SPY e 300 portafogli con titoli scelti a caso (stesso numero di titoli, stessi costi). Variante con filtro: un titolo sotto la SMA200 è sostituito da liquidità. Dividendi non inclusi, liquidità a rendimento zero.</div>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
-            <label>Lookback<br><select id="momLook"><option value="3">3 mesi</option><option value="6">6 mesi</option><option value="9">9 mesi</option><option value="12" selected>12 mesi</option></select></label>
-            <label>Titoli da tenere<br><select id="momN"><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option></select></label>
-            <label>Storico (anni)<br><select id="momYears"><option value="5">5</option><option value="10" selected>10</option></select></label>
-            <label>Costi per lato (%)<br><input id="momCost" type="number" value="0.1" step="0.05" min="0" style="width:60px;"></label>
-            <button class="btn primary" onclick="runMomentum()">▶ ESEGUI TEST MOMENTUM</button>
-            <button class="btn" onclick="window._momStop=true">⏹ Ferma</button>
-          </div>
-          <textarea id="momList" rows="3" style="width:100%;font-size:11px;margin-top:8px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, GOOGL, MSFT, XOM, BRK-B, AMZN, META, JNJ, GE, T, WFC, JPM, VZ, PG, PFE, KO, CVX, MRK, WMT, HD, IBM, C, BAC, ORCL, PEP, CSCO, DIS, INTC, CMCSA, UNH, MCD, MMM, ABBV, GILD, AMGN, BMY, MO, PM, SLB, SBUX, NKE, V, MA, QCOM, TXN, HON</textarea>
-          <div id="momOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
-        </div>
-        <div class="panel" data-owner-only>
-          <div class="panel-title">🚀 STRATEGIA POC + PATTERN / Z-SCORE (simulazione sul titolo) <span style="font-weight:400;color:var(--dim);font-size:10px;">· spostata dal Grafico · le frecce compaiono sul tab Grafico</span></div>
-          <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Ingresso LONG alla chiusura del giorno in cui lo Z-Score incrocia al rialzo la soglia. Stop = ingresso − moltiplicatore × range della candela; Target = rapporto rischio/rendimento × distanza dello stop; uscita anticipata se lo Z-Score torna sotto zero. Posizione dimensionata sul rischio per trade (% del capitale). Se nella stessa candela toccasse sia stop sia target si assume lo stop (ipotesi prudente); se apre oltre lo stop/target l'uscita avviene all'apertura.</div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-            <label style="font-size:11px;color:var(--dim);" title="«Pattern su POC»: ingresso long quando compare il pattern scelto vicino a un livello POC (il POC cade nel range della candela ±0,5 ATR e la chiusura è sopra il POC). Stop sotto il minimo della candela o del POC (il più basso) meno 0,25 ATR; target = R × distanza stop. Usa i livelli del modo POC attivo sopra il grafico.">Ingresso
-              <select id="zsMode"><option value="bounce" selected>Rimbalzo sul POC (long e short)</option><option value="z">Z-Score (originale)</option></select></label>
-            <label style="font-size:11px;color:var(--dim);" title="Rimbalzo sul POC: il prezzo torna su un livello senza romperlo (entro 8 barre) e arriva la conferma. Long se il prezzo sta sopra il livello, short se sta sotto. Stop a 1 ATR oltre il livello.">Conferma
-              <select id="zsConfirm"><option value="pattern" selected>Pattern di inversione</option><option value="z">Z-Score che gira</option><option value="any">Uno dei due</option><option value="both">Entrambi insieme</option></select></label>
-            <label style="font-size:11px;color:var(--dim);" title="Z che gira: per il long Z risale sopra questa soglia, per lo short scende sotto la soglia col segno opposto">Soglia Z conferma <input type="number" id="zsZTh" value="0" step="0.1" style="width:50px;"></label>
-            <label style="font-size:11px;color:var(--dim);" title="Due livelli entro questa distanza (%) contano come uno solo: vale il più recente">Unisci livelli (%) <input type="number" id="zsMerge" value="5" step="0.5" min="0" style="width:50px;"></label>
-            <label style="font-size:11px;color:var(--dim);">Pattern
-              <select id="zsPattern"><option value="eng2" selected>Engulfing 2 candele (rialzista)</option><option value="eng3">Engulfing 3 candele (Three Outside Up)</option><option value="star">Stella del mattino</option></select></label>
-            <label style="font-size:11px;color:var(--dim);" title="Quando il prezzo raggiunge questo multiplo del rischio (R) a favore, lo stop viene portato al prezzo di ingresso: la posizione non può più andare in perdita (a parte i gap)."><input type="checkbox" id="zsBE" checked> Break-even a <input type="number" id="zsBER" value="1" step="0.5" min="0.5" style="width:45px;"> R</label>
-            <label style="font-size:11px;color:var(--dim);">Moltiplicatore stop (×range) <input type="number" id="zsSlMult" value="1.5" step="0.1" style="width:55px;"></label>
-            <label style="font-size:11px;color:var(--dim);">Rischio/rendimento (R) <input type="number" id="zsRR" value="3" step="0.1" style="width:55px;"></label>
-            <label style="font-size:11px;color:var(--dim);">Rischio per trade (%) <input type="number" id="zsStratRisk" value="1" step="0.1" style="width:55px;"></label>
-            <label style="font-size:11px;color:var(--dim);">Posizione max (% capitale) <input type="number" id="zsMaxPos" value="100" step="5" style="width:60px;"></label>
-            <label style="font-size:11px;color:var(--dim);" title="Se il range della candela è molto piccolo lo stop diventa vicinissimo e il segnale poco affidabile: con questa opzione la distanza dello stop non scende sotto 1 ATR(14)."><input type="checkbox" id="zsAtrFloor"> Range minimo = 1 ATR</label>
-            <button class="btn primary" onclick="runZStrategy()">🚀 SIMULA STRATEGIA</button>
-          </div>
-          <div id="zsStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
-          <div id="zsResultsWrap" style="display:none;">
-            <div class="cards" id="zsCards" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:10px;"></div>
-            <div id="zsNote" style="font-size:11px;color:var(--dim);margin-bottom:8px;"></div>
-            <div style="overflow-x:auto;"><table id="zsTable" style="width:100%;border-collapse:collapse;font-size:11px;"></table></div>
-          </div>
-        </div>
       </div>
 
       <!-- TAB REGIME DI MERCATO -->
@@ -973,6 +906,77 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <button class="btn primary" onclick="compareStrategies()">🆚 CONFRONTA STRATEGIE SELEZIONATE</button>
             <div id="stratCompareStatus" style="font-size:11px;color:var(--gold);margin:10px 0;"></div>
             <div id="stratCompareWrap" style="overflow-x:auto;"></div>
+          </div>
+        </div>
+        <div class="panel" data-owner-only>
+          <div class="panel-title">🧪 LABORATORIO STRATEGIE — test sui dati storici (non sono segnali)</div>
+          <div style="font-size:11px;color:var(--dim);line-height:1.6;">Qui sotto i simulatori e i test su molti titoli, ciascuno con un <b>controllo con ingressi casuali</b>: serve a capire se una regola vale più del semplice stare sul mercato. <b>Conclusioni finora</b> (46 grandi titoli USA, 10 anni, Solo Long): lo Z-score a +2 come ingresso rende come ingressi a caso; gli Short su Z &lt; −2 perdono sistematicamente; il filtro SMA200 riduce un po' il rischio ma non aggiunge rendimento; il momentum a 6 e 12 mesi non si distingue da portafogli casuali. Usa questi strumenti per verificare idee nuove, non come segnali d'ingresso.</div>
+        </div>
+          <div class="panel" data-owner-only>
+            <div class="panel-title">📐 SIMULATORE Z-SCORE (backtest bidirezionale)</div>
+            <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Z-score dei residui della regressione (logaritmica) su N candele. Si confrontano due regole: <b>incrocio</b> (si entra nella direzione del movimento quando Z supera ±soglia) e <b>rientro</b> (si entra contro il movimento quando Z rientra dentro ±soglia). Ingresso all'apertura della seduta successiva al segnale, stop a multiplo di ATR, rischio fisso per operazione, costi inclusi.</div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
+              <label>Finestra (candele)<br><input id="zsW" type="number" value="50" min="20" max="504" style="width:70px;"></label>
+              <label>Soglia ±Z<br><input id="zsThr" type="number" value="2" step="0.25" min="1" max="4" style="width:60px;"></label>
+              <label>Storico (anni)<br><select id="zsYears"><option value="3" selected>3</option><option value="5">5</option><option value="10">10</option><option value="99">tutto</option></select></label>
+              <label>Uscita<br><select id="zsExit"><option value="zero">Z torna a 0</option><option value="opp">Z alla banda opposta</option><option value="time">Dopo 20 candele</option><option value="trail">Trailing stop (ATR)</option></select></label>
+              <label>Trailing (× ATR)<br><input id="zsTrailK" type="number" value="3" step="0.5" min="1" max="8" style="width:60px;"></label>
+              <label>Direzioni<br><select id="zsDirs"><option value="both" selected>Long e Short</option><option value="long">Solo Long</option><option value="short">Solo Short</option></select></label>
+              <label>Filtro di trend<br><select id="zsTrend"><option value="none" selected>nessuno</option><option value="sma200">Long sopra SMA200, Short sotto</option></select></label>
+              <label>Stop (× ATR14)<br><input id="zsStop" type="number" value="2" step="0.5" min="0.5" max="6" style="width:60px;"></label>
+              <label>Capitale ($)<br><input id="zsCap" type="number" value="10000" style="width:80px;"></label>
+              <label>Rischio per operazione (%)<br><input id="zsRisk" type="number" value="1" step="0.25" min="0.1" max="5" style="width:60px;"></label>
+              <label>Costi per lato (%)<br><input id="zsCost" type="number" value="0.05" step="0.01" min="0" max="1" style="width:60px;"></label>
+              <button class="btn primary" onclick="runZScoreSim()">▶ ESEGUI SIMULAZIONE</button>
+            </div>
+            <div id="zsOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
+            <div style="margin-top:14px;border-top:1px dashed var(--line);padding-top:10px;">
+              <div style="font-weight:700;color:var(--gold);margin-bottom:4px;">🌍 TEST SU MOLTI TITOLI</div>
+              <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">Applica le stesse impostazioni di sopra (finestra, soglia, uscita, stop, direzioni, filtro) a ogni titolo della lista, somma tutte le operazioni e le divide in due metà nel tempo: la prima per scoprire, la seconda per verificare. I titoli sono scaricati uno alla volta: servono alcuni minuti. Modifica pure la lista (tickers separati da virgola o a capo).</div>
+              <textarea id="zsList" rows="4" style="width:100%;font-size:11px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, NFLX, AVGO, JPM, BAC, V, MA, UNH, JNJ, PFE, PG, KO, PEP, WMT, COST, HD, MCD, NKE, DIS, XOM, CVX, CAT, BA, INTC, CSCO, ENI.MI, ISP.MI, UCG.MI, ENEL.MI, STLAM.MI, RACE.MI, G.MI, LDO.MI, TRN.MI, PRY.MI</textarea>
+              <div style="margin:6px 0;"><label style="font-size:11px;">Regola: <select id="zsMultiRule"><option value="brk" selected>Incrocio (entra nella direzione)</option><option value="rev">Rientro (entra contro)</option></select></label> <label style="font-size:11px;" title="Ripete il test con ingressi a date casuali (stesso filtro di trend, stesso stop e stessa uscita) per capire quanto vale il segnale Z rispetto al semplice stare sul mercato"><input type="checkbox" id="zsCtl" checked> controllo con ingressi casuali</label> <button class="btn primary" onclick="runZSMulti()">▶ TESTA TUTTI I TITOLI</button> <button class="btn" onclick="window._zsStop=true">⏹ Ferma</button></div>
+              <div id="zsMultiOut" style="display:none;font-size:11px;line-height:1.55;"></div>
+            </div>
+          </div>
+        <div class="panel" data-owner-only>
+          <div class="panel-title">🏁 TEST MOMENTUM (selezione dei titoli per forza relativa)</div>
+          <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Ogni fine mese si ordinano i titoli della lista per rendimento degli ultimi N mesi (saltando l'ultimo mese) e si tengono i migliori, a pesi uguali, fino al mese dopo. Il confronto è con: tutti i titoli a pesi uguali, SPY e 300 portafogli con titoli scelti a caso (stesso numero di titoli, stessi costi). Variante con filtro: un titolo sotto la SMA200 è sostituito da liquidità. Dividendi non inclusi, liquidità a rendimento zero.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
+            <label>Lookback<br><select id="momLook"><option value="3">3 mesi</option><option value="6">6 mesi</option><option value="9">9 mesi</option><option value="12" selected>12 mesi</option></select></label>
+            <label>Titoli da tenere<br><select id="momN"><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option></select></label>
+            <label>Storico (anni)<br><select id="momYears"><option value="5">5</option><option value="10" selected>10</option></select></label>
+            <label>Costi per lato (%)<br><input id="momCost" type="number" value="0.1" step="0.05" min="0" style="width:60px;"></label>
+            <button class="btn primary" onclick="runMomentum()">▶ ESEGUI TEST MOMENTUM</button>
+            <button class="btn" onclick="window._momStop=true">⏹ Ferma</button>
+          </div>
+          <textarea id="momList" rows="3" style="width:100%;font-size:11px;margin-top:8px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, GOOGL, MSFT, XOM, BRK-B, AMZN, META, JNJ, GE, T, WFC, JPM, VZ, PG, PFE, KO, CVX, MRK, WMT, HD, IBM, C, BAC, ORCL, PEP, CSCO, DIS, INTC, CMCSA, UNH, MCD, MMM, ABBV, GILD, AMGN, BMY, MO, PM, SLB, SBUX, NKE, V, MA, QCOM, TXN, HON</textarea>
+          <div id="momOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
+        </div>
+        <div class="panel" data-owner-only>
+          <div class="panel-title">🚀 STRATEGIA POC + PATTERN / Z-SCORE (simulazione sul titolo) <span style="font-weight:400;color:var(--dim);font-size:10px;">· spostata dal Grafico · le frecce compaiono sul tab Grafico</span></div>
+          <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Ingresso LONG alla chiusura del giorno in cui lo Z-Score incrocia al rialzo la soglia. Stop = ingresso − moltiplicatore × range della candela; Target = rapporto rischio/rendimento × distanza dello stop; uscita anticipata se lo Z-Score torna sotto zero. Posizione dimensionata sul rischio per trade (% del capitale). Se nella stessa candela toccasse sia stop sia target si assume lo stop (ipotesi prudente); se apre oltre lo stop/target l'uscita avviene all'apertura.</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+            <label style="font-size:11px;color:var(--dim);" title="«Pattern su POC»: ingresso long quando compare il pattern scelto vicino a un livello POC (il POC cade nel range della candela ±0,5 ATR e la chiusura è sopra il POC). Stop sotto il minimo della candela o del POC (il più basso) meno 0,25 ATR; target = R × distanza stop. Usa i livelli del modo POC attivo sopra il grafico.">Ingresso
+              <select id="zsMode"><option value="bounce" selected>Rimbalzo sul POC (long e short)</option><option value="z">Z-Score (originale)</option></select></label>
+            <label style="font-size:11px;color:var(--dim);" title="Rimbalzo sul POC: il prezzo torna su un livello senza romperlo (entro 8 barre) e arriva la conferma. Long se il prezzo sta sopra il livello, short se sta sotto. Stop a 1 ATR oltre il livello.">Conferma
+              <select id="zsConfirm"><option value="pattern" selected>Pattern di inversione</option><option value="z">Z-Score che gira</option><option value="any">Uno dei due</option><option value="both">Entrambi insieme</option></select></label>
+            <label style="font-size:11px;color:var(--dim);" title="Z che gira: per il long Z risale sopra questa soglia, per lo short scende sotto la soglia col segno opposto">Soglia Z conferma <input type="number" id="zsZTh" value="0" step="0.1" style="width:50px;"></label>
+            <label style="font-size:11px;color:var(--dim);" title="Due livelli entro questa distanza (%) contano come uno solo: vale il più recente">Unisci livelli (%) <input type="number" id="zsMerge" value="5" step="0.5" min="0" style="width:50px;"></label>
+            <label style="font-size:11px;color:var(--dim);">Pattern
+              <select id="zsPattern"><option value="eng2" selected>Engulfing 2 candele (rialzista)</option><option value="eng3">Engulfing 3 candele (Three Outside Up)</option><option value="star">Stella del mattino</option></select></label>
+            <label style="font-size:11px;color:var(--dim);" title="Quando il prezzo raggiunge questo multiplo del rischio (R) a favore, lo stop viene portato al prezzo di ingresso: la posizione non può più andare in perdita (a parte i gap)."><input type="checkbox" id="zsBE" checked> Break-even a <input type="number" id="zsBER" value="1" step="0.5" min="0.5" style="width:45px;"> R</label>
+            <label style="font-size:11px;color:var(--dim);">Moltiplicatore stop (×range) <input type="number" id="zsSlMult" value="1.5" step="0.1" style="width:55px;"></label>
+            <label style="font-size:11px;color:var(--dim);">Rischio/rendimento (R) <input type="number" id="zsRR" value="3" step="0.1" style="width:55px;"></label>
+            <label style="font-size:11px;color:var(--dim);">Rischio per trade (%) <input type="number" id="zsStratRisk" value="1" step="0.1" style="width:55px;"></label>
+            <label style="font-size:11px;color:var(--dim);">Posizione max (% capitale) <input type="number" id="zsMaxPos" value="100" step="5" style="width:60px;"></label>
+            <label style="font-size:11px;color:var(--dim);" title="Se il range della candela è molto piccolo lo stop diventa vicinissimo e il segnale poco affidabile: con questa opzione la distanza dello stop non scende sotto 1 ATR(14)."><input type="checkbox" id="zsAtrFloor"> Range minimo = 1 ATR</label>
+            <button class="btn primary" onclick="runZStrategy()">🚀 SIMULA STRATEGIA</button>
+          </div>
+          <div id="zsStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
+          <div id="zsResultsWrap" style="display:none;">
+            <div class="cards" id="zsCards" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:10px;"></div>
+            <div id="zsNote" style="font-size:11px;color:var(--dim);margin-bottom:8px;"></div>
+            <div style="overflow-x:auto;"><table id="zsTable" style="width:100%;border-collapse:collapse;font-size:11px;"></table></div>
           </div>
         </div>
       </div>
