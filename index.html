@@ -27,6 +27,14 @@ body{background:var(--bg);color:var(--txt);font-family:'Manrope',sans-serif;font
 /* Funzioni in anteprima: visibili solo all'account proprietario (vedi isOwner) */
 [data-owner-only]{display:none !important;}
 body.is-owner [data-owner-only]{display:block !important;}
+/* Sotto-schede della tab Strategia (solo owner): Oggi / Backtest / Confronto / Laboratorio */
+body.is-owner #tabStrategia[data-subact]:not([data-subact="oggi"]) [data-sub="oggi"],
+body.is-owner #tabStrategia[data-subact]:not([data-subact="bt"]) [data-sub="bt"],
+body.is-owner #tabStrategia[data-subact]:not([data-subact="cmp"]) [data-sub="cmp"],
+body.is-owner #tabStrategia[data-subact]:not([data-subact="lab"]) [data-sub="lab"]{display:none !important;}
+#stratSubBar{display:none;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+body.is-owner #stratSubBar{display:flex;}
+#stratSubBar .btn.on{background:var(--gold);color:#0a0e17;border-color:var(--gold);font-weight:800;}
 body.is-owner #ownOpts{display:flex !important;gap:12px 16px;flex-wrap:wrap;align-items:center;}
 .hdr{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:50;flex-wrap:wrap;gap:8px;}
 .hdr-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
@@ -790,8 +798,14 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
       </div>
 
       <!-- TAB STRATEGIA (Entry/Invalidazione) -->
-      <div id="tabStrategia" class="tab-content">
-        <div class="panel">
+      <div id="tabStrategia" class="tab-content" data-subact="oggi">
+        <div id="stratSubBar">
+          <button class="btn on" data-k="oggi" onclick="setStrategySub('oggi')">🎯 Oggi</button>
+          <button class="btn" data-k="bt" onclick="setStrategySub('bt')">🧪 Backtest</button>
+          <button class="btn" data-k="cmp" onclick="setStrategySub('cmp')">🆚 Confronto strategie</button>
+          <button class="btn" data-k="lab" onclick="setStrategySub('lab')">🔬 Laboratorio</button>
+        </div>
+        <div class="panel" data-sub="oggi">
           <div class="panel-title">🎯 STRATEGIA — INGRESSO E INVALIDAZIONE</div>
           <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Combina trend, momentum, struttura ICT, Markov, Regime e volume in un punteggio di ingresso 0-100, sia per Long che per Short, con il livello di prezzo a cui l'operazione si considera "rotta". Non è un segnale di trading garantito — è un aiuto a organizzare la decisione, non sostituisce la tua analisi.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
@@ -808,23 +822,31 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
         </div>
 
         <div id="stratResultsWrap" style="display:none;">
-          <div class="panel">
+          <div class="panel" id="companyCard" data-owner-only data-sub="oggi">
+            <div class="panel-title">🏢 COSA FA L'AZIENDA</div>
+            <div id="companyBody" style="font-size:12px;line-height:1.6;color:var(--txt);"></div>
+          </div>
+          <div class="panel" data-sub="oggi">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
               <div id="stratLongCard"></div>
               <div id="stratShortCard"></div>
             </div>
           </div>
-          <div class="panel">
+          <div class="panel" data-sub="oggi">
+            <div class="panel-title">📊 DETTAGLIO COMPONENTI</div>
+            <div id="stratBreakdownWrap" style="overflow-x:auto;"></div>
+          </div>
+          <div class="panel" data-sub="oggi">
             <div class="panel-title">📌 QUADRO CONSOLIDATO (dalle altre tab: Score, Rischio, Bilancio, Volume)</div>
             <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">I dati più rilevanti calcolati altrove nel sito, riuniti qui per capire se comprare/tenere/evitare — senza dover girare tab per tab. Calcolo istantaneo, nessuna chiamata AI.</div>
             <div id="stratConsolidatedWrap"></div>
           </div>
-          <div class="panel" id="comaPanel" style="display:none;">
+          <div class="panel" id="comaPanel" data-sub="oggi" style="display:none;">
             <div class="panel-title">🩺 TITOLO DA COMA — ritracciamento ≥50% dal massimo storico</div>
             <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">3 segnali di ingresso indipendenti per titoli in forte drawdown, ciascuno rappresenta una fase diversa del possibile recupero — non un punteggio unico, guarda quale stadio è attivo ORA.</div>
             <div id="comaWrap"></div>
           </div>
-          <div class="panel">
+          <div class="panel" data-sub="oggi">
             <div class="panel-title">💰 POSITION SIZING — 3 TRANCHE SU BUDGET TOTALE</div>
             <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Divide il budget su 3 punti d'ingresso (Entry attuale, Zona A retest, Zona B breakout) usando i livelli reali già calcolati sopra — calcola quante azioni comprare a ciascun prezzo e il prezzo medio di carico finale.</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
@@ -846,19 +868,15 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             </div>
             <div id="sizingWrap" style="overflow-x:auto;"></div>
           </div>
-          <div class="panel">
-            <div class="panel-title">📊 DETTAGLIO COMPONENTI</div>
-            <div id="stratBreakdownWrap" style="overflow-x:auto;"></div>
-          </div>
-          <div class="panel">
+          <div class="panel" data-sub="oggi">
             <button class="btn primary" onclick="askAIAboutTab('strategia')">🤖 Chiedi a Warren AI — questa strategia ha senso?</button>
             <div id="aiTabStrategia" style="margin-top:12px;"></div>
           </div>
 
-          <div class="panel">
+          <div class="panel" data-sub="bt">
             <div class="panel-title">🧪 BACKTEST STORICO — la strategia avrebbe funzionato?</div>
-            <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Simula ogni giorno dello storico disponibile come se fosse "oggi": ricalcola lo stesso punteggio 0-100 (Trend, Momentum, Struttura ICT, Markov, Volume, Candlestick, Rischio Order Block, più un aggiustamento stagionale ±8 basato sui mesi passati — il componente Regime è escluso perché userebbe una classificazione che nel passato non esisteva ancora), ed entra quando il punteggio supera la soglia scelta. Uscita a Stop (invalidazione) o a Target fisso 2R (il doppio del rischio preso in ingresso — una semplificazione rispetto alle Zone A/B/C mostrate sopra, usate solo per l'operazione live odierna). Una sola posizione alla volta, capitale reinvestito ad ogni trade chiuso. Non è garanzia di risultati futuri.</div>
-            <div style="font-size:10px;color:#ffd23f;margin-bottom:12px;">💡 Il Max Drawdown dipende moltissimo da "Rischio per trade": con "100%" ogni trade investe tutto il capitale (una serie di stop consecutivi si somma quasi 1:1 sul capitale — è la causa più comune di DD alti). Abbassalo (es. 2-5%) per un money management realistico: solo quella % del capitale è a rischio sulla distanza Entry→Stop, non l'intera posizione.</div>
+            <details style="margin-bottom:12px;"><summary style="cursor:pointer;font-size:11px;color:var(--gold);">ℹ️ Come funziona il backtest e come leggere i risultati</summary><div style="font-size:10px;color:var(--dim);margin:8px 0;">Simula ogni giorno dello storico disponibile come se fosse "oggi": ricalcola lo stesso punteggio 0-100 (Trend, Momentum, Struttura ICT, Markov, Volume, Candlestick, Rischio Order Block, più un aggiustamento stagionale ±8 basato sui mesi passati — il componente Regime è escluso perché userebbe una classificazione che nel passato non esisteva ancora), ed entra quando il punteggio supera la soglia scelta. Uscita a Stop (invalidazione) o a Target fisso 2R (il doppio del rischio preso in ingresso — una semplificazione rispetto alle Zone A/B/C mostrate sopra, usate solo per l'operazione live odierna). Una sola posizione alla volta, capitale reinvestito ad ogni trade chiuso. Non è garanzia di risultati futuri.</div>
+            <div style="font-size:10px;color:#ffd23f;margin-bottom:12px;">💡 Il Max Drawdown dipende moltissimo da "Rischio per trade": con "100%" ogni trade investe tutto il capitale (una serie di stop consecutivi si somma quasi 1:1 sul capitale — è la causa più comune di DD alti). Abbassalo (es. 2-5%) per un money management realistico: solo quella % del capitale è a rischio sulla distanza Entry→Stop, non l'intera posizione.</div></details>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
               <label style="font-size:11px;color:var(--dim);">Direzione:
                 <select id="btDirection">
@@ -899,7 +917,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" data-sub="cmp">
             <div class="panel-title">🆚 CONFRONTA STRATEGIE — quale stile si adatta meglio a questo titolo?</div>
             <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Lancia il backtest più volte sullo stesso titolo, una volta per ogni strategia selezionata, usando gli stessi parametri impostati sopra (direzione, soglia, capitale, rischio, riscaldamento, commissioni) ma con un ricalcolo del punteggio 0-100 che pesa diversamente gli stessi 8 componenti (Trend, Momentum, Struttura ICT, Markov, Regime, Volume, Candlestick, Rischio Order Block) a seconda dello stile. Utile per capire se questo titolo si comporta meglio come trend-following, swing, momentum o puro incrocio di medie.</div>
             <div id="stratPresetChecks" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;"></div>
@@ -908,11 +926,11 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <div id="stratCompareWrap" style="overflow-x:auto;"></div>
           </div>
         </div>
-        <div class="panel" data-owner-only>
+        <div class="panel" data-owner-only data-sub="lab">
           <div class="panel-title">🧪 LABORATORIO STRATEGIE — test sui dati storici (non sono segnali)</div>
           <div style="font-size:11px;color:var(--dim);line-height:1.6;">Qui sotto i simulatori e i test su molti titoli, ciascuno con un <b>controllo con ingressi casuali</b>: serve a capire se una regola vale più del semplice stare sul mercato. <b>Conclusioni finora</b> (46 grandi titoli USA, 10 anni, Solo Long): lo Z-score a +2 come ingresso rende come ingressi a caso; gli Short su Z &lt; −2 perdono sistematicamente; il filtro SMA200 riduce un po' il rischio ma non aggiunge rendimento; il momentum a 6 e 12 mesi non si distingue da portafogli casuali. Usa questi strumenti per verificare idee nuove, non come segnali d'ingresso.</div>
         </div>
-          <div class="panel" data-owner-only>
+          <div class="panel" data-owner-only data-sub="lab">
             <div class="panel-title">📐 SIMULATORE Z-SCORE (backtest bidirezionale)</div>
             <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Z-score dei residui della regressione (logaritmica) su N candele. Si confrontano due regole: <b>incrocio</b> (si entra nella direzione del movimento quando Z supera ±soglia) e <b>rientro</b> (si entra contro il movimento quando Z rientra dentro ±soglia). Ingresso all'apertura della seduta successiva al segnale, stop a multiplo di ATR, rischio fisso per operazione, costi inclusi.</div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
@@ -938,7 +956,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
               <div id="zsMultiOut" style="display:none;font-size:11px;line-height:1.55;"></div>
             </div>
           </div>
-        <div class="panel" data-owner-only>
+        <div class="panel" data-owner-only data-sub="lab">
           <div class="panel-title">🏁 TEST MOMENTUM (selezione dei titoli per forza relativa)</div>
           <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Ogni fine mese si ordinano i titoli della lista per rendimento degli ultimi N mesi (saltando l'ultimo mese) e si tengono i migliori, a pesi uguali, fino al mese dopo. Il confronto è con: tutti i titoli a pesi uguali, SPY e 300 portafogli con titoli scelti a caso (stesso numero di titoli, stessi costi). Variante con filtro: un titolo sotto la SMA200 è sostituito da liquidità. Dividendi non inclusi, liquidità a rendimento zero.</div>
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
@@ -952,7 +970,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
           <textarea id="momList" rows="3" style="width:100%;font-size:11px;margin-top:8px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, GOOGL, MSFT, XOM, BRK-B, AMZN, META, JNJ, GE, T, WFC, JPM, VZ, PG, PFE, KO, CVX, MRK, WMT, HD, IBM, C, BAC, ORCL, PEP, CSCO, DIS, INTC, CMCSA, UNH, MCD, MMM, ABBV, GILD, AMGN, BMY, MO, PM, SLB, SBUX, NKE, V, MA, QCOM, TXN, HON</textarea>
           <div id="momOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
         </div>
-        <div class="panel" data-owner-only>
+        <div class="panel" data-owner-only data-sub="lab">
           <div class="panel-title">🚀 STRATEGIA POC + PATTERN / Z-SCORE (simulazione sul titolo) <span style="font-weight:400;color:var(--dim);font-size:10px;">· spostata dal Grafico · le frecce compaiono sul tab Grafico</span></div>
           <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Ingresso LONG alla chiusura del giorno in cui lo Z-Score incrocia al rialzo la soglia. Stop = ingresso − moltiplicatore × range della candela; Target = rapporto rischio/rendimento × distanza dello stop; uscita anticipata se lo Z-Score torna sotto zero. Posizione dimensionata sul rischio per trade (% del capitale). Se nella stessa candela toccasse sia stop sia target si assume lo stop (ipotesi prudente); se apre oltre lo stop/target l'uscita avviene all'apertura.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
@@ -11546,6 +11564,15 @@ window.runStrategyBacktest=function(){
       stats
     };
 
+    // Buy&Hold sullo stesso periodo (dal primo all'ultimo punto dell'equity), scalato sul capitale iniziale
+    const _pi=d=>STOCK.dates.indexOf(d);
+    const bhA=_pi(equityCurve[0].date), bhB=_pi(equityCurve[equityCurve.length-1].date);
+    let bhFinal=null, bhRet=null, bhDD=null, bhSeries=null;
+    if(bhA>=0&&bhB>bhA&&STOCK.closes[bhA]>0){
+      const c0=STOCK.closes[bhA]; bhFinal=startCapital*STOCK.closes[bhB]/c0; bhRet=(bhFinal/startCapital-1)*100;
+      let pk=-Infinity; bhDD=0; for(let i=bhA;i<=bhB;i++){ const v=STOCK.closes[i]; if(v>pk) pk=v; bhDD=Math.max(bhDD,(pk-v)/pk*100); }
+      bhSeries=equityCurve.map(p=>{ const k=_pi(p.date); return k>=0?startCapital*STOCK.closes[k]/c0:null; });
+    }
     const statCard=(label,val,color)=>`<div style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center;">
       <div style="font-size:9px;color:var(--dim);text-transform:uppercase;letter-spacing:0.5px;">${label}</div>
       <div style="font-size:18px;font-weight:800;color:${color||'var(--txt)'};margin-top:4px;">${val}</div>
@@ -11559,8 +11586,15 @@ window.runStrategyBacktest=function(){
       statCard("Profit Factor", profitFactor===Infinity||profitFactor==null?"∞":profitFactor.toFixed(2), (profitFactor==null||profitFactor>=1.5)?"#00d4b8":profitFactor>=1?"#ffd23f":"#ff6b6b"),
       statCard("Max Drawdown", `-${maxDD.toFixed(1)}%`, maxDD<=15?"#00d4b8":maxDD<=30?"#ffd23f":"#ff6b6b"),
       statCard("Win Medio / Perdita Media", `+${STOCK.currency}${avgWin.toFixed(0)} / -${STOCK.currency}${avgLoss.toFixed(0)}`, "var(--txt)"),
-      statCard("Commissioni Totali", useCommissions?`${STOCK.currency} ${totalCommissions.toFixed(0)}`:"non incluse", "var(--dim)")
+      statCard("Commissioni Totali", useCommissions?`${STOCK.currency} ${totalCommissions.toFixed(0)}`:"non incluse", "var(--dim)"),
+      statCard("Buy&Hold stesso periodo", bhFinal!=null?`${STOCK.currency} ${bhFinal.toFixed(0)} (${bhRet>=0?"+":""}${bhRet.toFixed(0)}%)`:"N/D", "#4fa3ff")
     ].join("");
+    { const ov=el("btVerdict"); if(ov) ov.remove(); }
+    el("btStatsWrap").insertAdjacentHTML("beforebegin",`<div id="btVerdict" style="font-size:12px;margin:0 0 10px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);">${
+      bhFinal==null?"":(capital>=bhFinal
+        ? `<span style="color:#00d4b8;font-weight:700;">Batte il Buy&Hold</span>: strategia ${totalReturnPct>=0?"+":""}${totalReturnPct.toFixed(0)}% contro ${bhRet>=0?"+":""}${bhRet.toFixed(0)}% di chi ha semplicemente tenuto il titolo.`
+        : `<span style="color:#ffd23f;font-weight:700;">Non batte il Buy&Hold</span>: strategia ${totalReturnPct>=0?"+":""}${totalReturnPct.toFixed(0)}% contro ${bhRet>=0?"+":""}${bhRet.toFixed(0)}% di chi ha semplicemente tenuto il titolo. La strategia ha però esposizione parziale al mercato, quindi il rischio è diverso: guarda anche il Max Drawdown (Buy&Hold ${bhDD!=null?"-"+bhDD.toFixed(0)+"%":"N/D"}).`)
+    }<div style="font-size:10px;color:var(--dim);margin-top:4px;">Nota: manca ancora il confronto con ingressi casuali, quindi un risultato positivo non prova da solo che il punteggio abbia un vantaggio.</div></div>`);
 
     const eqCtx=el("btEquityChart");
     if(BT_EQUITY_CHART) BT_EQUITY_CHART.destroy();
@@ -11569,7 +11603,7 @@ window.runStrategyBacktest=function(){
       data:{ labels:equityCurve.map(p=>fmtBtDate(p.date)), datasets:[{
         label:`Capitale (${direction==="long"?"Long":"Short"}, soglia ${threshold}, rischio ${riskPct}%/trade)`, data:equityCurve.map(p=>p.value),
         borderColor:"#00d4b8", backgroundColor:"rgba(0,212,184,0.08)", borderWidth:2, pointRadius:0, tension:0.1, fill:true
-      }]},
+      }].concat(bhSeries?[{label:"Buy&Hold (stesso periodo)", data:bhSeries, borderColor:"#4fa3ff", borderDash:[5,4], borderWidth:1.5, pointRadius:0, tension:0.1, fill:false, spanGaps:true}]:[])},
       options:{responsive:true,maintainAspectRatio:false,
         plugins:{legend:{labels:{color:"#eef1f7",font:{size:10}}}},
         scales:{
@@ -11898,7 +11932,61 @@ function renderComaPanel(){
   wrap.innerHTML=h;
 }
 
-window.calcStrategy=function(){
+// ── Sotto-schede della tab Strategia (solo owner) ─────────────────────
+window.setStrategySub=function(k){
+  const t=el("tabStrategia"); if(!t) return;
+  t.setAttribute("data-subact",k);
+  document.querySelectorAll("#stratSubBar .btn").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+  try{ localStorage.setItem("strat_sub",k); }catch(e){}
+  // Backtest e Confronto stanno nel blocco dei risultati: se non è ancora stato calcolato, lo calcola
+  if((k==="bt"||k==="cmp")&&STOCK){ const w=el("stratResultsWrap"); if(w&&w.style.display==="none"){ try{ calcStrategy(); }catch(e){ console.error(e); } } }
+  if(k==="bt"&&BT_EQUITY_CHART){ try{ BT_EQUITY_CHART.resize(); }catch(e){} }
+};
+// ── Card "Cosa fa l'azienda" (solo owner): profilo Yahoo già disponibile in quoteSummary ──
+window._coProf=window._coProf||{};
+async function loadCompanyCard(){
+  if(!isOwner()||!STOCK) return;
+  const box=el("companyBody"); if(!box) return;
+  const tk=STOCK.ticker, esc=s=>String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  let P=window._coProf[tk];
+  if(P===undefined){
+    box.innerHTML=`<span style="color:var(--dim);">⏳ Carico il profilo...</span>`;
+    try{
+      const res=await fetch(`/.netlify/functions/yahoo?ticker=${encodeURIComponent(tk)}&type=quoteSummary`);
+      const j=await res.json(), r=j&&j.quoteSummary&&j.quoteSummary.result&&j.quoteSummary.result[0];
+      if(r&&(r.assetProfile||r.price)){
+        const a=r.assetProfile||{}, p=r.price||{};
+        P={name:p.longName||p.shortName||STOCK.name||tk, type:p.quoteType||"", exch:p.exchangeName||"", cur:p.currency||STOCK.currency||"",
+           mcap:(p.marketCap&&p.marketCap.raw)||null, sector:a.sector||"", industry:a.industry||"", country:a.country||"", city:a.city||"",
+           emp:a.fullTimeEmployees||null, web:a.website||"", summary:a.longBusinessSummary||""};
+      } else P=null;
+    }catch(e){ P=null; }
+    window._coProf[tk]=P;
+  }
+  if(STOCK.ticker!==tk) return;
+  if(!P){ box.innerHTML=`<span style="color:var(--dim);">Profilo non disponibile per ${esc(tk)} (Yahoo non lo ha restituito).</span>`; return; }
+  const chips=[P.sector,P.industry,P.country,P.exch&&("Borsa: "+P.exch),P.cur&&("Valuta: "+P.cur),P.mcap?("Capitalizzazione: "+fmtBigNum(P.mcap)):"",P.emp?("Dipendenti: "+P.emp.toLocaleString("it-IT")):""].filter(Boolean);
+  let h=`<div style="font-weight:800;font-size:14px;margin-bottom:6px;">${esc(P.name)} <span style="color:var(--dim);font-weight:400;font-size:11px;">(${esc(tk)})</span></div>`;
+  if(chips.length) h+=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${chips.map(c=>`<span style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px 9px;font-size:10px;color:var(--dim);">${esc(c)}</span>`).join("")}</div>`;
+  if(P.summary){
+    const short=P.summary.length>420?P.summary.slice(0,P.summary.lastIndexOf(" ",420))+"…":P.summary;
+    h+=`<div id="coSum" style="color:var(--txt);">${esc(short)}</div>`;
+    if(short!==P.summary) h+=`<details style="margin-top:4px;"><summary style="cursor:pointer;font-size:10px;color:var(--gold);">Descrizione completa (inglese)</summary><div style="font-size:11px;color:var(--dim);margin-top:4px;">${esc(P.summary)}</div></details>`;
+    h+=`<div style="margin-top:8px;"><button class="btn" id="coItBtn" onclick="coSummaryIT()">🤖 Riassumi in italiano</button> <span id="coItStatus" style="font-size:10px;color:var(--dim);"></span></div><div id="coIT" style="margin-top:8px;"></div>`;
+  } else h+=`<div style="color:var(--dim);">Nessuna descrizione dell'attività disponibile${P.type&&/ETF|MUTUALFUND|INDEX/i.test(P.type)?" (strumento di tipo "+esc(P.type)+": è un fondo/indice, non un'azienda)":""}.</div>`;
+  if(P.web) h+=`<div style="margin-top:6px;font-size:10px;color:var(--dim);">Sito: ${esc(P.web)}</div>`;
+  box.innerHTML=h;
+}
+window.coSummaryIT=async function(){
+  const P=STOCK&&window._coProf[STOCK.ticker]; if(!P||!P.summary) return;
+  const st=el("coItStatus"), out=el("coIT"); st.textContent="⏳ ...";
+  try{
+    const { text, error } = await callClaudeAPI(`Riassumi in italiano, in 3-4 frasi semplici per un investitore non esperto, cosa fa questa azienda e come guadagna (prodotti/servizi principali). Nessun consiglio d'investimento. Descrizione ufficiale:\n\n${P.summary}`, null, 400);
+    if(error||!text) throw new Error(error||"risposta vuota");
+    out.innerHTML=`<div style="font-size:12px;line-height:1.6;border-left:2px solid var(--gold);padding-left:10px;">${text.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</div>`; st.textContent="";
+  }catch(e){ st.textContent="❌ "+e.message; }
+};
+window.calcStrategy=function(){ try{ setTimeout(loadCompanyCard,0); }catch(e){}
   if(!STOCK){ el("stratStatus").textContent="Analizza prima un titolo"; return; }
   const horizon=el("stratHorizon").value;
   const long=computeEntryScore("long",horizon);
