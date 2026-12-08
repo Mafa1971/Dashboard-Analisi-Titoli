@@ -4929,6 +4929,41 @@ async function tryFetchFundamentalsFromEdgar(ticker){
     return rows.length>=4?rows:null;
   }catch(e){ return null; }
 }
+// ── ARCHIVIO BILANCI per i titoli non USA ─────────────────────────────
+// Yahoo dà solo gli ultimi 4-5 esercizi dei titoli non USA. Ogni volta che si
+// carica uno di questi titoli, i suoi anni vengono uniti a quelli già salvati
+// (locale + cloud Supabase, tabella user_data, chiave "fund_archive"): lo storico cresce nel tempo.
+const FUND_ARCH_KEY="fund_archive_v1"; let _fundArch=null;
+function fundIsNonUS(tk){ return /[.:=^]/.test(tk)&&!/^[A-Za-z]+\.[A-Za-z]$/.test(tk); }
+function mergeFundRows(oldRows,newRows){
+  const t=r=>new Date(r.year).getTime(), DAY=864e5, out=(oldRows||[]).map(r=>Object.assign({},r));
+  (newRows||[]).forEach(n=>{
+    const i=out.findIndex(o=>Math.abs(t(o)-t(n))<60*DAY);
+    if(i<0){ out.push(Object.assign({},n)); return; }
+    const m=Object.assign({},out[i]); Object.keys(n).forEach(k=>{ if(n[k]!=null) m[k]=n[k]; }); out[i]=m; // i valori nuovi non nulli prevalgono, i vecchi riempiono i vuoti
+  });
+  return out.sort((a,b)=>t(a)-t(b));
+}
+async function fundArchiveGet(){
+  if(_fundArch) return _fundArch;
+  let loc={}; try{ loc=JSON.parse(localStorage.getItem(FUND_ARCH_KEY)||"{}")||{}; }catch(e){ loc={}; }
+  try{ const cl=await cloudGet("fund_archive"); if(cl&&typeof cl==="object"&&!Array.isArray(cl)){ Object.keys(cl).forEach(tk=>{ const a=cl[tk], b=loc[tk]; loc[tk]=(a&&b)?{rows:mergeFundRows(a.rows||[],b.rows||[]),updated:b.updated||a.updated}:(b||a); }); } }catch(e){}
+  _fundArch=loc; return loc;
+}
+function fundArchiveSave(){
+  try{ localStorage.setItem(FUND_ARCH_KEY,JSON.stringify(_fundArch)); }catch(e){}
+  try{ Promise.resolve(cloudSet("fund_archive",_fundArch)).catch(()=>{}); }catch(e){}
+}
+async function fundArchiveApply(ticker,rows){
+  if(!isOwner()||!fundIsNonUS(ticker)||!rows||!rows.length) return null;
+  const arch=await fundArchiveGet(); let old=(arch[ticker]&&arch[ticker].rows)||[];
+  try{ const h=loadAnalysisHistory().find(x=>x.ticker===ticker); if(h&&Array.isArray(h.fundamentalsRows)) old=mergeFundRows(h.fundamentalsRows,old); }catch(e){} // recupera anche gli anni già salvati nello Storico
+  const merged=mergeFundRows(old,rows).slice(-20);
+  const yrs=new Set(rows.map(r=>String(r.year).slice(0,4)));
+  const added=merged.filter(r=>!yrs.has(String(r.year).slice(0,4))).length;
+  arch[ticker]={rows:merged,updated:new Date().toISOString()}; fundArchiveSave();
+  return {rows:merged,added};
+}
 let _fundInflight=null;
 window.loadFundamentals=function(opts){
   if(!STOCK){ alert("Analizza prima un titolo"); return Promise.resolve(); }
@@ -4987,6 +5022,7 @@ async function _loadFundamentalsCore(opts){
       fundSource="Alpha Vantage (fallback)";
     }
 
+    try{ const mg=await fundArchiveApply(STOCK.ticker,rows); if(mg&&mg.rows){ if(mg.added>0) fundSource+=` + ${mg.added} ${mg.added===1?"anno":"anni"} dall'archivio`; rows=mg.rows; } }catch(e){ console.error("Archivio bilanci:",e); }
     LAST_FUND_ROWS=rows; window._fundTicker=STOCK?STOCK.ticker:null;
     const _safe=(f,n)=>{ try{ f(); }catch(e){ console.error("Bilancio "+n+":",e); } };
     _safe(()=>renderFundamentals(rows),"tabella");
