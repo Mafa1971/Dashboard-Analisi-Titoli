@@ -11574,7 +11574,7 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
 // Fonti: (W) pivot settimanali, (M) pivot mensili (peso 2), (B) estremi di "basi" di congestione settimanali (peso 2).
 // I livelli vicini (entro tol) si fondono in una zona; score = somma dei pesi. Parametri fissi, da non ritoccare guardando i risultati.
 const SR={wN:2,mN:2,tol:0.012,baseWeeks:5,baseMaxPct:0.08,wLook:260,mLook:120,minScore:2};
-function srLevels(S,i){
+function srLevels(S,i,minScore){
   const D=S.dates,H=S.highs,L=S.lows,n=i+1;
   const keyW=d=>{const t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()));const dow=(t.getUTCDay()+6)%7;t.setUTCDate(t.getUTCDate()-dow);return t.getTime();};
   const keyM=d=>d.getUTCFullYear()*12+d.getUTCMonth();
@@ -11595,24 +11595,79 @@ function srLevels(S,i){
   const Z=[]; raw.forEach(r=>{ const z=Z[Z.length-1];
     if(z&&(r.p-z.hi)/z.hi<=SR.tol){ z.sum+=r.p;z.cnt++;z.hi=r.p;z.score+=r.w;z.t[r.t]=(z.t[r.t]||0)+1; }
     else Z.push({lo:r.p,hi:r.p,sum:r.p,cnt:1,score:r.w,t:{[r.t]:1}}); });
-  return Z.map(z=>({p:z.sum/z.cnt,lo:z.lo,hi:z.hi,score:z.score,t:z.t})).filter(z=>z.score>=SR.minScore);
+  return Z.map(z=>({p:z.sum/z.cnt,lo:z.lo,hi:z.hi,score:z.score,t:z.t})).filter(z=>z.score>=(minScore!=null?minScore:SR.minScore));
 }
 // Spazio dal prezzo di ingresso al primo livello "contro" (resistenza sopra se long, supporto sotto se short), in multipli del rischio
 function srRoom(S,t){
-  const Z=srLevels(S,Math.max(1,t.entryIdx-1)), long=t.dir==="long", e=t.entryPrice;
+  const Z=levelsV2(S,Math.max(1,t.entryIdx-1)).filter(z=>z.w>=2), long=t.dir==="long", e=t.entryPrice;
   const c=(long?Z.filter(z=>z.p>e*1.002).sort((a,b)=>a.p-b.p):Z.filter(z=>z.p<e*0.998).sort((a,b)=>b.p-a.p))[0];
   if(!c) return {none:true};
-  const dist=Math.abs(c.p-e); return {p:c.p,tags:Object.keys(c.t).join(""),score:c.score,pct:dist/e*100,R:t.initialRisk>0?dist/t.initialRisk:null};
+  const dist=Math.abs(c.p-e); return {p:c.p,tags:c.src,score:Math.round(c.w*10)/10,pct:dist/e*100,R:t.initialRisk>0?dist/t.initialRisk:null};
+}
+
+// ── Livelli v2: pivot W/M + basi (srLevels) + profili di volume ANCORATI alle chiusure con |Z| ≥ soglia ──
+// Ogni chiusura con Z-score (regressione dei residui) ≥ +2 o ≤ −2 è un ancoraggio (uno ogni "gap" barre per segno);
+// dall'ancoraggio fino alla barra corrente si costruisce il profilo (volume distribuito sul range di ogni barra) → POC, VAH, VAL.
+// Livelli vicini (entro tol) si fondono: se uno ha molto più volume (≥1.5×) vince quello, altrimenti media pesata per volume.
+const LV={zW:50,zThr:2,gap:10,keep:5,bins:60,tol:0.012,volWin:252,minBars:10};
+function avpProfile(S,a,b,bins){
+  let lo=Infinity,hi=-Infinity,tot=0;
+  for(let i=a;i<=b;i++){ if(S.lows[i]<lo) lo=S.lows[i]; if(S.highs[i]>hi) hi=S.highs[i]; if(S.volumes[i]>0) tot+=S.volumes[i]; }
+  if(!(hi>lo)||!(tot>0)) return null;
+  const step=(hi-lo)/bins, vol=new Array(bins).fill(0);
+  for(let i=a;i<=b;i++){ const v=S.volumes[i]; if(!(v>0)) continue; const l=S.lows[i],h=S.highs[i],r=Math.max(h-l,step*0.01);
+    const b0=Math.max(0,Math.floor((l-lo)/step)), b1=Math.min(bins-1,Math.floor((h-lo)/step));
+    for(let k=b0;k<=b1;k++){ const k0=lo+k*step, ov=Math.min(h,k0+step)-Math.max(l,k0); if(ov>0) vol[k]+=v*ov/r; } }
+  let pk=0; for(let k=1;k<bins;k++) if(vol[k]>vol[pk]) pk=k;
+  let cov=vol[pk],u=pk,d=pk; const need=0.7*tot;
+  while(cov<need&&(u<bins-1||d>0)){ const nu=u<bins-1?vol[u+1]:-1, nd=d>0?vol[d-1]:-1; if(nu>=nd){u++;cov+=vol[u];} else {d--;cov+=vol[d];} }
+  return {poc:lo+(pk+0.5)*step, vah:lo+(u+1)*step, val:lo+d*step, tot};
+}
+function volShareAt(S,i,p,tol){
+  const a=Math.max(0,i-LV.volWin+1), lo=p*(1-tol), hi=p*(1+tol); let at=0,tot=0;
+  for(let k=a;k<=i;k++){ const v=S.volumes[k]; if(!(v>0)) continue; tot+=v; const l=S.lows[k],h=S.highs[k],r=Math.max(h-l,1e-9),ov=Math.min(h,hi)-Math.max(l,lo); if(ov>0) at+=v*Math.min(1,ov/r); }
+  return tot>0?at/tot:0;
+}
+function touchesAt(S,i,p,tol){
+  let ev=0,last=-99; for(let k=Math.max(0,i-500);k<=i;k++){ if(S.lows[k]<=p*(1+tol/2)&&S.highs[k]>=p*(1-tol/2)){ if(k-last>5) ev++; last=k; } } return ev;
+}
+function zAnchors(S,i){
+  const z=computeRegressionZ(S.closes.slice(0,i+1),LV.zW), A=[]; let lp=-99,ln=-99;
+  for(let t=0;t<=i;t++){ const v=z[t]; if(v==null) continue;
+    if(v>=LV.zThr&&t-lp>=LV.gap){ A.push({i:t,s:1,z:v}); lp=t; } else if(v<=-LV.zThr&&t-ln>=LV.gap){ A.push({i:t,s:-1,z:v}); ln=t; } }
+  return A;
+}
+function levelsV2(S,i){
+  const mem=[];
+  srLevels(S,i,1).forEach(z=>{ const s=Object.keys(z.t).join(""); mem.push({p:z.p,w:z.score,src:s,label:s==="M"?"pivot mensile":s==="W"?"pivot settimanale":s==="B"?"base di congestione":"pivot "+s}); });
+  zAnchors(S,i).filter(a=>i-a.i>=LV.minBars).slice(-LV.keep).forEach(a=>{ const P=avpProfile(S,a.i,i,LV.bins); if(!P) return; const d=fmtBtDate(S.dates[a.i]);
+    mem.push({p:P.poc,w:3,src:"P",label:"POC da "+d},{p:P.vah,w:1.5,src:"P",label:"VAH da "+d},{p:P.val,w:1.5,src:"P",label:"VAL da "+d}); });
+  mem.sort((x,y)=>x.p-y.p);
+  const C=[]; mem.forEach(m=>{ const c=C[C.length-1]; if(c&&(m.p-c.hi)/c.hi<=LV.tol){ c.m.push(m); c.hi=m.p; } else C.push({m:[m],lo:m.p,hi:m.p}); });
+  return C.map(c=>{
+    c.m.forEach(m=>{ m.v=volShareAt(S,i,m.p,0.01); });
+    const sv=c.m.slice().sort((a,b)=>b.v-a.v); let p;
+    if(sv.length===1) p=sv[0].p; else if(sv[0].v>=1.5*sv[1].v) p=sv[0].p; else { const t=c.m.reduce((s,m)=>s+m.v,0)||1; p=c.m.reduce((s,m)=>s+m.p*m.v,0)/t; }
+    const tc=touchesAt(S,i,p,LV.tol), w=c.m.reduce((s,m)=>s+m.w,0)+Math.min(3,0.5*tc);
+    return {p,lo:c.lo,hi:c.hi,w,src:[...new Set(c.m.map(m=>m.src).join("").split(""))].join(""),n:c.m.length,touches:tc,vol:volShareAt(S,i,p,0.01),label:sv[0].label};
+  });
 }
 window.btDrawLevels=function(boxId,idx){
   const g=window._btCh[boxId]; if(!g) return;
   (g.lvLines||[]).forEach(l=>{ try{ g.cs.removePriceLine(l); }catch(e){} }); g.lvLines=[];
-  const cb=el(boxId+"_lv2"); g.lvIdx=idx; if(cb&&!cb.checked) return;
-  const px=g.S.closes[idx], Z=srLevels(g.S,idx);
-  Z.filter(z=>Math.abs(z.p/px-1)<=0.3).forEach(z=>{
-    const col=z.t.M?"#e5e7eb":z.t.B?"#f472b6":"#fbbf24";
-    g.lvLines.push(g.cs.createPriceLine({price:z.p,color:col,lineWidth:z.score>=4?2:1,lineStyle:0,axisLabelVisible:false,title:Object.keys(z.t).join("")+z.score}));
+  const cb=el(boxId+"_lv2"), tb=el(boxId+"_lvtab"); g.lvIdx=idx; if(tb) tb.innerHTML=""; if(cb&&!cb.checked) return;
+  const px=g.S.closes[idx], Z=levelsV2(g.S,idx).filter(z=>Math.abs(z.p/px-1)<=0.3&&z.w>=2);
+  const top=(a)=>a.sort((x,y)=>y.w-x.w).slice(0,6);
+  const L=top(Z.filter(z=>z.p>px)).concat(top(Z.filter(z=>z.p<=px)));
+  const col=z=>z.src.includes("P")?"#fb923c":z.src.includes("M")?"#e5e7eb":z.src.includes("B")?"#f472b6":"#fbbf24";
+  L.forEach(z=>{
+    g.lvLines.push(g.cs.createPriceLine({price:z.p,color:col(z),lineWidth:z.w>=5?2:1,lineStyle:0,axisLabelVisible:false,title:z.src+" "+z.w.toFixed(1)}));
+    if(z.hi/z.lo-1>0.004) [z.lo,z.hi].forEach(v=>g.lvLines.push(g.cs.createPriceLine({price:v,color:col(z),lineWidth:1,lineStyle:3,axisLabelVisible:false,title:""})));
   });
+  if(tb){ const cur=g.S.currency||"", d=fmtBtDate(g.S.dates[idx]);
+    tb.innerHTML=`<div style="font-size:11px;margin:8px 0 4px;color:var(--txt);">🧭 Livelli noti al ${d} (prezzo ${cur} ${px.toFixed(2)}) — i più forti vicino al prezzo</div>
+      <table style="font-size:10px;"><tr><th>Livello</th><th>Zona</th><th>Forza</th><th>Fonti</th><th>Volume sul livello (ultimo anno)</th><th>Reazioni</th><th>Origine</th></tr>${
+      L.sort((a,b)=>b.p-a.p).map(z=>`<tr><td style="font-weight:700;color:${col(z)};">${z.p.toFixed(2)}</td><td>${z.lo.toFixed(2)}–${z.hi.toFixed(2)}</td><td>${z.w.toFixed(1)}</td><td>${z.src}</td><td>${(z.vol*100).toFixed(1)}%</td><td>${z.touches}</td><td style="color:var(--dim);">${z.label}${z.n>1?` (+${z.n-1} fusi)`:""}</td></tr>`).join("")}</table>`; }
 };
 
 // Tabella: com'è andata in base allo spazio che il prezzo aveva davanti (fino al primo livello W/M contro la posizione)
@@ -11654,14 +11709,16 @@ function drawBtChartPanel(boxId,S,R,title){
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma50")}" checked onchange="btToggle('${boxId}')"> SMA 50</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma200")}" checked onchange="btToggle('${boxId}')"> SMA 200</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv")}" checked onchange="btToggle('${boxId}')"> Stop/Target</label>
-      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv2")}" checked onchange="btToggle('${boxId}')"> Livelli W/M</label>
+      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv2")}" checked onchange="btToggle('${boxId}')"> Livelli</label>
+      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("anc")}" checked onchange="btToggle('${boxId}')"> Ancoraggi Z</label>
     </div>
-    <div style="font-size:10px;color:var(--dim);margin-bottom:6px;">▲/▼ ingresso (numero = punteggio) · ● uscita (TP = target, SL = stop, TR = trailing in profitto, BE = stop trailing/breakeven in perdita o pareggio) · linea rossa = stop iniziale · linea verde = target · <span style="color:#fbbf24;">giallo = livello settimanale</span>, <span style="color:#e5e7eb;">bianco = mensile</span>, <span style="color:#f472b6;">rosa = base di congestione</span> (numero = forza; linea spessa = forte) · sotto: punteggio 0-100 con la soglia gialla.</div>
+    <div style="font-size:10px;color:var(--dim);margin-bottom:6px;">▲/▼ ingresso (numero = punteggio) · ● uscita (TP = target, SL = stop, TR = trailing in profitto, BE = stop trailing/breakeven in perdita o pareggio) · linea rossa = stop iniziale · linea verde = target · <span style="color:#fb923c;">arancione = POC/VAH/VAL dei profili di volume ancorati</span>, <span style="color:#fbbf24;">giallo = pivot settimanale</span>, <span style="color:#e5e7eb;">bianco = mensile</span>, <span style="color:#f472b6;">rosa = base di congestione</span> (numero = forza; linea spessa = forte; tratteggiate = bordi della zona) · Z+/Z− = candela di ancoraggio (chiusura con Z oltre ±2) · sotto: punteggio 0-100 con la soglia gialla.</div>
     <div id="${id("p")}" style="height:380px;"></div>
     <div id="${id("s")}" style="height:130px;margin-top:2px;"></div>
     <div style="font-size:11px;margin:8px 0;color:var(--txt);">🔎 ${diag}</div>
     ${roomHtml}
-    <div id="${id("info")}" style="font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);">Clicca su un trade nel grafico o nella tabella sotto per vedere perché è entrato e come è andata.</div>`;
+    <div id="${id("info")}" style="font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);">Clicca su un trade nel grafico o nella tabella sotto per vedere perché è entrato e come è andata.</div>
+    <div id="${id("lvtab")}" style="overflow-x:auto;"></div>`;
   const opt=h=>({width:box.clientWidth||800,height:h,layout:{background:{color:"#111827"},textColor:"#7d8aa3"},grid:{vertLines:{color:"#1e2d45"},horzLines:{color:"#1e2d45"}},timeScale:{borderColor:"#1e2d45",timeVisible:false},rightPriceScale:{borderColor:"#1e2d45"}});
   const c1=LightweightCharts.createChart(el(id("p")),opt(380)), c2=LightweightCharts.createChart(el(id("s")),opt(130));
   const cs=c1.addCandlestickSeries({upColor:"#00d4b8",downColor:"#ff6b6b",borderUpColor:"#00d4b8",borderDownColor:"#ff6b6b",wickUpColor:"#00d4b8",wickDownColor:"#ff6b6b"});
@@ -11695,7 +11752,8 @@ function drawBtChartPanel(boxId,S,R,title){
   sc.createPriceLine({price:R.threshold,color:"#ffd23f",lineStyle:2,lineWidth:1,axisLabelVisible:true,title:"soglia"});
   const sm=[]; T.forEach(t=>{ if(t.entryIdx>0) sm.push({time:ds[t.entryIdx-1],position:"inBar",shape:"circle",color:"#00d4b8"}); });
   sm.sort((a,b)=>a.time-b.time); sc.setMarkers(sm);
-  const reg={c1,c2,cs,s50,s200,stopSer,tpSer,stopD,tpD,ds,n,R,S,T,boxId,warm:R.warmup||0};
+  let anch=[]; try{ anch=zAnchors(S,n-1).map(a=>({time:ds[a.i],position:a.s>0?"aboveBar":"belowBar",shape:"square",color:a.s>0?"#ff6b6b":"#00d4b8",text:a.s>0?"Z+":"Z−"})); }catch(e){ console.error("anchors",e); }
+  const reg={c1,c2,cs,s50,s200,stopSer,tpSer,stopD,tpD,ds,n,R,S,T,boxId,warm:R.warmup||0,mkBase:mk,anch};
   window._btCh[boxId]=reg;
   btToggle(boxId);
   // sincronizza i due grafici
@@ -11713,6 +11771,7 @@ window.btToggle=function(boxId){
   const g=window._btCh[boxId]; if(!g) return; const on=s=>{ const c=el(boxId+"_"+s); return c&&c.checked; };
   g.s50.ser.setData(on("sma50")?g.s50.d:[]); g.s200.ser.setData(on("sma200")?g.s200.d:[]);
   g.stopSer.setData(on("lv")?g.stopD:[]); g.tpSer.setData(on("lv")?g.tpD:[]);
+  try{ g.cs.setMarkers(on("anc")?g.mkBase.concat(g.anch).sort((a,b)=>a.time-b.time):g.mkBase); }catch(e){}
   btDrawLevels(boxId,g.lvIdx!=null?g.lvIdx:g.n-1);
 };
 window.btRange=function(boxId,days){
