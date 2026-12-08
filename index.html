@@ -897,7 +897,7 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
                 <input type="number" id="btWarmup" value="260" min="60" step="10" style="width:70px;">
               </label>
               <label style="font-size:11px;color:var(--dim);">Uscita:
-                <select id="btExit"><option value="fixed">Target fisso 2R</option><option value="trail">Trailing 3×ATR (senza target)</option></select>
+                <select id="btExit"><option value="fixed">Target fisso 2R</option><option value="trail">Trailing 3×ATR a chiusura (senza target)</option></select>
               </label>
               <label style="font-size:11px;color:var(--dim);">Timing ingresso:
                 <select id="btTrig"><option value="">Subito (score ≥ soglia)</option><option value="brk">Alla rottura dello swing</option></select>
@@ -11482,6 +11482,23 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
       // Trailing (Chandelier Exit): lo stop segue il massimo/minimo
       // raggiunto da quando si è in posizione, a una distanza di
       // "trailingMult" × ATR — non torna mai indietro.
+      // Il trailing stop si rispetta sulla CHIUSURA (non sul semplice tocco intraday): una volta che lo stop ha iniziato a seguire il
+      // prezzo (stop oltre lo stop iniziale), si esce alla chiusura della prima candela che chiude sotto (sopra, se short) lo stop
+      // della barra precedente. Lo stop iniziale resta "duro" (intraday) per mantenere il rischio per trade previsto.
+      const closeStop=isTrailing&&profile.closeStop!==false;
+      const trailedPrev=closeStop&&(direction==="long"?stop>stop0:stop<stop0);
+      if(trailedPrev&&(direction==="long"?closes[i]<stop:closes[i]>stop)){
+        const exitPriceC=closes[i];
+        const pnlC=(direction==="long"?(exitPriceC-entryPrice):(entryPrice-exitPriceC))*shares-2*commissionPerSide;
+        capital+=pnlC;
+        trades.push({
+          entryDate:fmtBtDate(dates[entryIdx]), exitDate:fmtBtDate(dates[i]), entryPrice, exitPrice:exitPriceC, stop,
+          pnl:pnlC, pnlPct:pnlC/(entryPrice*shares)*100, commission:2*commissionPerSide, exitReason:"Stop (breakeven/trailing)", capitalAfter:capital,
+          entryIdx, exitIdx:i, stop0, target, dir:direction, entryScore, entryComps, initialRisk, diag:entryDiag
+        });
+        equityCurve.push({date:dates[i], value:capital});
+        lastExitIdx=i; lastExitPrice=exitPriceC; inPosition=false; continue;
+      }
       if(isTrailing){
         if(direction==="long"){
           extremePrice = extremePrice==null ? hi : Math.max(extremePrice,hi);
@@ -11498,7 +11515,9 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
       // in caso di ambiguità (stop e target toccati nella stessa barra),
       // dà priorità allo stop — ipotesi conservativa.
       let exitPrice=null, exitReason=null;
-      if(direction==="long"){
+      const trailedNow=closeStop&&(direction==="long"?stop>stop0:stop<stop0); // stop che segue il prezzo: vale solo la chiusura (vedi sopra)
+      if(trailedNow){ /* nessuna uscita intraday */ }
+      else if(direction==="long"){
         if(lo<=stop){ exitPrice=stop; exitReason=(beDone||isTrailing)?"Stop (breakeven/trailing)":"Stop"; }
         else if(target!=null && hi>=target){ exitPrice=target; exitReason=`Target (${targetR}R)`; }
       } else {
@@ -11900,7 +11919,7 @@ window.runBtSteps=function(){
   const TR={type:"trailing",trailingATRMult:3,targetR:null,breakevenR:null};
   const V=[
     {k:"A",label:"A · Base (target 2R, nessun filtro)",ex:null,o:null},
-    {k:"B",label:"B · Uscita trailing 3×ATR",ex:TR,o:null},
+    {k:"B",label:"B · Uscita trailing 3×ATR (a chiusura)",ex:TR,o:null},
     {k:"C",label:"C · Filtro settimanale (2R)",ex:null,o:{htf:"wk"}},
     {k:"D",label:"D · Filtro sett. + mensile (2R)",ex:null,o:{htf:"wkmo"}},
     {k:"E",label:"E · Filtro settimanale + trailing",ex:TR,o:{htf:"wk"}},
