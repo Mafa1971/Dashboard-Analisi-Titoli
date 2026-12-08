@@ -2691,7 +2691,14 @@ function rpLivelli(){
   return {val:t.join(" · "), why, refL:"supporto POC entro 1,5 ATR (❌ se oltre 4 ATR). Senza POC vicino: zona alternativa (swing, Fibonacci, minimi, numeri tondi) entro 1,5 ATR con almeno 2 metodi → 🟡/✅", refS:"resistenza POC entro 1,5 ATR (❌ se oltre 4 ATR)",
     L, S};
 }
+// Riga informativa: nei test su 46 titoli (10 anni) il segnale Z non ha battuto ingressi a date casuali, quindi non vota Long/Short
 function rpZ(){
+  const r=rpZ0(); if(r.nd) return r;
+  const note="informativo, non entra nel conteggio: nei test su 46 titoli (10 anni) il segnale Z non ha battuto ingressi a date casuali";
+  const sig=r.L===1?" · lo scatto rialzista sarebbe ✅ Long":(r.S===1?" · lo scatto ribassista sarebbe ✅ Short":"");
+  return Object.assign({},r,{why:(r.why?r.why+" · ":"")+note+sig,refL:"informativo: "+r.refL,refS:"informativo: "+r.refS,L:0,S:0});
+}
+function rpZ0(){
   const W=parseInt(el("zWindow").value)||50, thr=parseFloat(el("zThr").value)||2;
   const z=computeRegressionZ(STOCK.closes,W), n=z.length, last=z[n-1];
   if(last==null) return {nd:true,val:"storico insufficiente"};
