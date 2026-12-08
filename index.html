@@ -15,7 +15,7 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 :root{--bg:#070d1a;--panel:#111827;--panel2:#1a2030;--line:#1e2d45;--txt:#eef1f7;--dim:#7d8aa3;--gold:#d4a017;--gold2:#f0c040;--green:#00d4b8;--red:#ff6b6b;--blue:#4fa3ff;--purple:#c77dff;}
-body{background:var(--bg);color:var(--txt);font-family:'Manrope',sans-serif;font-size:14px;}
+body{background:var(--bg);color:var(--txt);font-family:'Manrope',sans-serif;font-size:14px;}a
 #loginScreen{display:flex;position:fixed;inset:0;background:var(--bg);z-index:999;align-items:center;justify-content:center;flex-direction:column;gap:20px;}
 .logo{font-family:'Syne',sans-serif;font-size:24px;font-weight:800;background:linear-gradient(135deg,var(--gold),var(--gold2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
 .lcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;width:100%;max-width:340px;}
@@ -12051,7 +12051,9 @@ window.runStrategyBacktest=function(){
         }}
     });
 
-    let h=`<table><tr><th>#</th><th>Ingresso</th><th>Uscita</th><th>Prezzo Entry</th><th>Prezzo Exit</th><th>Stop</th><th>Esito</th><th>P&L</th><th>Capitale</th></tr>`;
+    const _net=trades.reduce((a,t)=>a+t.pnl,0), _top=trades.slice().sort((a,b)=>b.pnl-a.pnl).slice(0,5), _q=trades.filter(t=>t.exitIdx-t.entryIdx<=5);
+    let h=`<div style="font-size:11px;color:var(--txt);margin-bottom:6px;">🎯 <b>Concentrazione:</b> i 5 trade migliori valgono <b>${_top.reduce((a,t)=>a+t.pnl,0).toFixed(0)}</b> su un P&L netto di <b>${_net.toFixed(0)}</b>${_net>0?` (${(_top.reduce((a,t)=>a+t.pnl,0)/_net*100).toFixed(0)}%)`:""} · gli altri ${trades.length-_top.length} trade fanno <b>${(_net-_top.reduce((a,t)=>a+t.pnl,0)).toFixed(0)}</b> · trade chiusi entro 5 barre: <b>${_q.length}</b> con P&L totale <b>${_q.reduce((a,t)=>a+t.pnl,0).toFixed(0)}</b></div>
+    <table><tr><th>#</th><th>Ingresso</th><th>Uscita</th><th>Prezzo Entry</th><th>Prezzo Exit</th><th>Stop</th><th>Esito</th><th>P&L</th><th>Capitale</th><th>Barre</th><th>Ext ATR</th><th>10gg %</th><th>Da usc. prec.</th></tr>`;
     trades.slice().reverse().forEach((t,ri)=>{
       const i=trades.length-1-ri;
       const pnlColor=t.pnl>0?"#00d4b8":"#ff6b6b";
@@ -12062,6 +12064,7 @@ window.runStrategyBacktest=function(){
         <td style="color:${t.exitReason==='Stop'?'#ff6b6b':t.exitReason.indexOf('Target')===0?'#00d4b8':'var(--dim)'};">${t.exitReason}</td>
         <td style="color:${pnlColor};font-weight:700;">${t.pnl>=0?"+":""}${t.pnl.toFixed(0)} (${t.pnlPct>=0?"+":""}${t.pnlPct.toFixed(1)}%)</td>
         <td>${STOCK.currency} ${t.capitalAfter.toFixed(0)}</td>
+        <td>${t.exitIdx-t.entryIdx}</td><td>${t.diag&&t.diag.ext!=null?t.diag.ext.toFixed(1):""}</td><td>${t.diag&&t.diag.ret10!=null?t.diag.ret10.toFixed(1):""}</td><td>${t.diag&&t.diag.sinceExit!=null?t.diag.sinceExit:""}</td>
       </tr>`;
     });
     h+="</table>";
@@ -12230,10 +12233,10 @@ window.exportBacktestToExcel=function(){
     [], ["Generato il",new Date().toLocaleString("it-IT")]
   ], "Riepilogo");
 
-  const tradeRows=[["#","Data Ingresso","Data Uscita","Prezzo Entry","Prezzo Exit","Stop","Esito","P&L (netto commissioni)","Commissioni","P&L %","Capitale Dopo"]];
+  const tradeRows=[["#","Data Ingresso","Data Uscita","Prezzo Entry","Prezzo Exit","Stop","Esito","P&L (netto commissioni)","Commissioni","P&L %","Capitale Dopo","Barre","Ext ATR da EMA21","Rend. 10gg %","Barre da uscita prec.","Var. % vs uscita prec."]];
   b.trades.forEach((t,i)=>{
     tradeRows.push([i+1, t.entryDate, t.exitDate, +t.entryPrice.toFixed(2), +t.exitPrice.toFixed(2), +t.stop.toFixed(2),
-      t.exitReason, +t.pnl.toFixed(2), +(t.commission||0).toFixed(2), +t.pnlPct.toFixed(2), +t.capitalAfter.toFixed(2)]);
+      t.exitReason, +t.pnl.toFixed(2), +(t.commission||0).toFixed(2), +t.pnlPct.toFixed(2), +t.capitalAfter.toFixed(2), t.exitIdx-t.entryIdx, t.diag&&t.diag.ext!=null?+t.diag.ext.toFixed(2):"", t.diag&&t.diag.ret10!=null?+t.diag.ret10.toFixed(2):"", t.diag&&t.diag.sinceExit!=null?t.diag.sinceExit:"", t.diag&&t.diag.vsExit!=null?+t.diag.vsExit.toFixed(2):""]);
   });
   addSheet(tradeRows, "Trade");
 
