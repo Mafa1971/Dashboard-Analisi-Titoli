@@ -757,6 +757,20 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             </div>
           </div>
         <div class="panel" data-owner-only>
+          <div class="panel-title">🏁 TEST MOMENTUM (selezione dei titoli per forza relativa)</div>
+          <div style="font-size:11px;color:var(--dim);margin-bottom:8px;">Ogni fine mese si ordinano i titoli della lista per rendimento degli ultimi N mesi (saltando l'ultimo mese) e si tengono i migliori, a pesi uguali, fino al mese dopo. Il confronto è con: tutti i titoli a pesi uguali, SPY e 300 portafogli con titoli scelti a caso (stesso numero di titoli, stessi costi). Variante con filtro: un titolo sotto la SMA200 è sostituito da liquidità. Dividendi non inclusi, liquidità a rendimento zero.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;font-size:11px;">
+            <label>Lookback<br><select id="momLook"><option value="3">3 mesi</option><option value="6">6 mesi</option><option value="9">9 mesi</option><option value="12" selected>12 mesi</option></select></label>
+            <label>Titoli da tenere<br><select id="momN"><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option></select></label>
+            <label>Storico (anni)<br><select id="momYears"><option value="5">5</option><option value="10" selected>10</option></select></label>
+            <label>Costi per lato (%)<br><input id="momCost" type="number" value="0.1" step="0.05" min="0" style="width:60px;"></label>
+            <button class="btn primary" onclick="runMomentum()">▶ ESEGUI TEST MOMENTUM</button>
+            <button class="btn" onclick="window._momStop=true">⏹ Ferma</button>
+          </div>
+          <textarea id="momList" rows="3" style="width:100%;font-size:11px;margin-top:8px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;">AAPL, GOOGL, MSFT, XOM, BRK-B, AMZN, META, JNJ, GE, T, WFC, JPM, VZ, PG, PFE, KO, CVX, MRK, WMT, HD, IBM, C, BAC, ORCL, PEP, CSCO, DIS, INTC, CMCSA, UNH, MCD, MMM, ABBV, GILD, AMGN, BMY, MO, PM, SLB, SBUX, NKE, V, MA, QCOM, TXN, HON</textarea>
+          <div id="momOut" style="display:none;font-size:11px;line-height:1.55;margin-top:10px;"></div>
+        </div>
+        <div class="panel" data-owner-only>
           <div class="panel-title">🚀 STRATEGIA POC + PATTERN / Z-SCORE (simulazione sul titolo) <span style="font-weight:400;color:var(--dim);font-size:10px;">· spostata dal Grafico · le frecce compaiono sul tab Grafico</span></div>
           <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Ingresso LONG alla chiusura del giorno in cui lo Z-Score incrocia al rialzo la soglia. Stop = ingresso − moltiplicatore × range della candela; Target = rapporto rischio/rendimento × distanza dello stop; uscita anticipata se lo Z-Score torna sotto zero. Posizione dimensionata sul rischio per trade (% del capitale). Se nella stessa candela toccasse sia stop sia target si assume lo stop (ipotesi prudente); se apre oltre lo stop/target l'uscita avviene all'apertura.</div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
@@ -8912,6 +8926,85 @@ window.runZSMulti=async function(){
     <div style="overflow:auto;max-height:340px;margin-top:8px;"><table><tr><th style="text-align:left;">Titolo</th><th>Operazioni</th><th>Vincenti</th><th>Realizzato</th><th>Totale</th><th>Buy &amp; hold</th><th>Max DD</th></tr>${rows}</table></div>
     ${fails.length?`<div style="color:#ff9f1c;margin-top:6px;">Non analizzati: ${fails.join(", ")}</div>`:""}
     <div style="color:var(--dim);margin-top:8px;">Come leggerlo: le operazioni di titoli diversi nello stesso periodo non sono del tutto indipendenti (il mercato si muove insieme), quindi il t-statistico è un po' ottimistico. La lista è composta da titoli noti e ancora quotati, cioè già sopravvissuti: questo favorisce le strategie long. Ogni prova con impostazioni diverse aumenta il rischio di trovare un risultato buono per caso: conta la seconda metà, non la prima. Risultati passati non garantiscono quelli futuri. Non è un consiglio di investimento.</div></div>`;
+};
+// ── TEST MOMENTUM: selezione dei titoli per forza relativa, con controllo a titoli casuali ──
+window.runMomentum=async function(){
+  const box=el("momOut"); box.style.display="block"; window._momStop=false;
+  const list=[...new Set(el("momList").value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean))].filter(x=>x!=="SPY");
+  const LB=parseInt(el("momLook").value)||12, NSEL=parseInt(el("momN").value)||10, years=parseInt(el("momYears").value)||10, cost=(parseFloat(el("momCost").value)||0)/100;
+  if(list.length<NSEL+5){ box.innerHTML="⚠️ Servono almeno "+(NSEL+5)+" titoli nella lista."; return; }
+  const p2=Math.floor(Date.now()/1000), p1=p2-Math.ceil((years+LB/12+1.3)*365.25*86400);
+  const ser={}, fails=[]; let done=0;
+  for(const tk of list.concat(["SPY"])){
+    if(window._momStop) break;
+    box.innerHTML=`⏳ ${done}/${list.length+1} titoli… (${tk})`;
+    try{ const pr=parseYahooResult(await fetchYahoo(tk,"max","1d",p1,p2)); if(pr.closes.length<300) throw new Error("storico corto"); ser[tk]=pr; }catch(e){ fails.push(tk+" ("+(e.message||"errore")+")"); }
+    done++; await new Promise(r=>setTimeout(r,120));
+  }
+  const tks=list.filter(t=>ser[t]);
+  if(tks.length<NSEL+5||!ser.SPY){ box.innerHTML="❌ Dati insufficienti. "+fails.join(", "); return; }
+  box.innerHTML="⏳ Calcolo…"; await new Promise(r=>setTimeout(r,30));
+  // calendario comune e prezzi allineati (riempimento fino a 5 giorni)
+  const key=d=>d.toISOString().slice(0,10), all=tks.concat(["SPY"]), set=new Set();
+  all.forEach(t=>ser[t].dates.forEach(d=>set.add(key(d))));
+  const cal=[...set].sort(), n=cal.length, pos={}; cal.forEach((k,i)=>pos[k]=i);
+  const C={}; all.forEach(t=>{ const a=new Array(n).fill(null), s=ser[t]; for(let i=0;i<s.dates.length;i++) a[pos[key(s.dates[i])]]=s.closes[i]; let last=null, gap=0; for(let i=0;i<n;i++){ if(a[i]!=null){ last=a[i]; gap=0; } else if(last!=null&&gap<5){ a[i]=last; gap++; } } C[t]=a; });
+  const me=[]; for(let i=0;i<n-1;i++) if(cal[i].slice(0,7)!==cal[i+1].slice(0,7)) me.push(i);
+  const cutD=new Date(cal[n-1]); cutD.setFullYear(cutD.getFullYear()-years); const cutK=key(cutD), D=LB*21;
+  const sma=(t,e)=>{ if(e<199) return null; let s=0; for(let i=e-199;i<=e;i++){ const v=C[t][i]; if(v==null) return null; s+=v; } return s/200; };
+  const months=[];
+  for(let k=0;k<me.length-1;k++){
+    const e=me[k], e2=me[k+1]; if(cal[e]<cutK||e-D<0) continue;
+    const m={ids:[],mom:[],ret:[],above:[],e,e2};
+    tks.forEach((t,j)=>{ const a=C[t]; if(a[e-21]==null||a[e-D]==null||a[e]==null||a[e2]==null) return; const sm=sma(t,e); m.ids.push(j); m.mom.push(a[e-21]/a[e-D]-1); m.ret.push(a[e2]/a[e]-1); m.above.push(sm!=null&&a[e]>sm); });
+    if(m.ids.length>=NSEL+3) months.push(m);
+  }
+  if(months.length<24){ box.innerHTML="❌ Storico insufficiente per questo lookback."; return; }
+  const spy=months.map(m=>{ const a=C.SPY[m.e], c=C.SPY[m.e2]; return (a!=null&&c!=null)?c/a-1:0; });
+  const turn=(w0,w1)=>{ let s=0; w1.forEach((v,j)=>{ s+=Math.abs(v-(w0.get(j)||0)); }); w0.forEach((v,j)=>{ if(!w1.has(j)) s+=v; }); return s; };
+  const wTop=(m,filt)=>{ const ord=m.ids.map((j,x)=>x).sort((a,b)=>m.mom[b]-m.mom[a]).slice(0,NSEL), w=new Map(); ord.forEach(x=>{ if(!filt||m.above[x]) w.set(x,1/NSEL); }); return w; };
+  const wAll=m=>{ const w=new Map(); m.ids.forEach((j,x)=>w.set(x,1/m.ids.length)); return w; };
+  const series=fn=>{ let prev=new Map(); return months.map(m=>{ const w=fn(m), g=[...w].reduce((s,[x,v])=>s+v*m.ret[x],0), r=g-cost*turn(prev,w); prev=w; return r; }); };
+  const rMom=series(m=>wTop(m,false)), rMomF=series(m=>wTop(m,true)), rAll=series(wAll);
+  const st=r=>{ const m=r.length; let eq=1,pk=1,mdd=0; r.forEach(x=>{ eq*=1+x; if(eq>pk) pk=eq; const d=eq/pk-1; if(d<mdd) mdd=d; }); const mu=r.reduce((a,b)=>a+b,0)/m, sd=Math.sqrt(r.reduce((a,b)=>a+(b-mu)*(b-mu),0)/(m-1)); return {cagr:(Math.pow(eq,12/m)-1)*100,vol:sd*Math.sqrt(12)*100,mdd:mdd*100,sh:sd>0?mu/sd*Math.sqrt(12):0,pos:r.filter(x=>x>0).length/m*100,mult:eq}; };
+  // portafogli casuali: stessi mesi, stesso numero di titoli, stessi costi
+  let seed=987654; const rnd=()=>{ seed=(seed+0x6D2B79F5)>>>0; let t=seed; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return((t^(t>>>14))>>>0)/4294967296; };
+  const R=300, rs=[], rsF=[]; const h0=Math.floor(months.length/2);
+  for(let s=0;s<R;s++){
+    let p1m=new Map(), p2m=new Map(); const a=[], b=[];
+    for(const m of months){ const idx=m.ids.map((j,x)=>x); for(let i=0;i<NSEL;i++){ const j=i+Math.floor(rnd()*(idx.length-i)); const tmp=idx[i]; idx[i]=idx[j]; idx[j]=tmp; }
+      const w1=new Map(), w2=new Map(); for(let i=0;i<NSEL;i++){ w1.set(idx[i],1/NSEL); if(m.above[idx[i]]) w2.set(idx[i],1/NSEL); }
+      a.push([...w1].reduce((q,[x,v])=>q+v*m.ret[x],0)-cost*turn(p1m,w1)); b.push([...w2].reduce((q,[x,v])=>q+v*m.ret[x],0)-cost*turn(p2m,w2)); p1m=w1; p2m=w2; }
+    rs.push(a); rsF.push(b); if(s%40===39) await new Promise(r=>setTimeout(r,0));
+  }
+  const shOf=(r)=>st(r).sh, h2=r=>r.slice(h0);
+  const pv=(arr,mine,half)=>arr.filter(r=>(half?shOf(h2(r)):shOf(r))>=mine).length/arr.length;
+  const sMom=st(rMom), sMomF=st(rMomF), sAll=st(rAll), sSpy=st(spy);
+  const pM=pv(rs,sMom.sh,false), pM2=pv(rs,shOf(h2(rMom)),true), pF=pv(rsF,sMomF.sh,false), pF2=pv(rsF,shOf(h2(rMomF)),true);
+  const rndSt=arr=>{ const o=arr.map(st), med=f=>{ const v=o.map(f).sort((x,y)=>x-y); return v[Math.floor(v.length/2)]; }; const shs=o.map(x=>x.sh).sort((x,y)=>x-y); return {cagr:med(x=>x.cagr),vol:med(x=>x.vol),mdd:med(x=>x.mdd),sh:med(x=>x.sh),pos:med(x=>x.pos),mult:med(x=>x.mult),lo:shs[Math.floor(R*0.05)],hi:shs[Math.floor(R*0.95)]}; };
+  const sR=rndSt(rs), sRF=rndSt(rsF);
+  const tdiff=(a,b)=>{ const d=a.map((x,i)=>x-b[i]), m=d.length, mu=d.reduce((s,x)=>s+x,0)/m, sd=Math.sqrt(d.reduce((s,x)=>s+(x-mu)*(x-mu),0)/(m-1)); return {mu:mu*100,t:sd>0?mu/(sd/Math.sqrt(m)):null}; };
+  const dM=tdiff(rMom,rAll), dF=tdiff(rMomF,rAll), dM2=tdiff(h2(rMom),h2(rAll)), dF2=tdiff(h2(rMomF),h2(rAll));
+  const F=(v,d=2)=>v==null?"--":v.toFixed(d), P=(v,d=1)=>v==null?"--":(v>=0?"+":"")+v.toFixed(d)+"%";
+  const row=(lab,s,extra)=>`<tr><td style="text-align:left;"><b>${lab}</b></td><td>${P(s.cagr)}</td><td>${F(s.vol,1)}%</td><td>${P(s.mdd)}</td><td>${F(s.sh)}${extra||""}</td><td>${F(s.pos,0)}%</td><td>×${F(s.mult)}</td></tr>`;
+  const pf=v=>v<0.005?"meno dell'1%":(v*100).toFixed(0)+"%";
+  const verd=(p,p2)=>(p<=0.05&&p2<=0.10)?"✅ batte i portafogli casuali anche nella seconda metà":(p<=0.10?"❔ promettente ma non solido":"❌ non distinguibile dal caso");
+  // selezione di oggi
+  const e=n-1, today=[]; tks.forEach(t=>{ const a=C[t]; if(a[e]==null||a[e-21]==null||a[e-D]==null) return; const sm=sma(t,e); today.push({t,mom:(a[e-21]/a[e-D]-1)*100,above:sm!=null&&a[e]>sm,px:a[e]}); });
+  today.sort((x,y)=>y.mom-x.mom);
+  const topTxt=today.slice(0,NSEL).map((x,i)=>`<tr><td style="text-align:left;">${i+1}. ${x.t}</td><td>${P(x.mom)}</td><td>${x.px.toFixed(2)}</td><td>${x.above?"✅ sopra":"❌ sotto"}</td></tr>`).join("");
+  const fd=i=>new Date(cal[i]).toLocaleDateString("it-IT");
+  box.innerHTML=`<div style="border:1px solid rgba(79,163,255,0.4);border-radius:8px;padding:10px 12px;">
+    <b style="color:var(--gold);">${tks.length} titoli</b> · lookback ${LB} mesi (saltando l'ultimo), ${NSEL} titoli a pesi uguali, ribilanciamento mensile, ${months.length} mesi (${fd(months[0].e)} → ${fd(months[months.length-1].e2)}), costi ${(cost*100).toFixed(2)}% per lato.
+    <div style="overflow:auto;margin-top:6px;"><table><tr><th style="text-align:left;"></th><th>Rend. annuo</th><th>Volatilità</th><th>Max drawdown</th><th>Sharpe</th><th>Mesi positivi</th><th>Multiplo finale</th></tr>
+      ${row("Momentum (top "+NSEL+")",sMom)}${row("Momentum + filtro SMA200",sMomF)}${row("Titoli casuali ("+R+" portafogli, mediana)",sR," <span style='color:var(--dim);'>("+F(sR.lo)+"…"+F(sR.hi)+")</span>")}${row("Casuali + filtro SMA200 (mediana)",sRF," <span style='color:var(--dim);'>("+F(sRF.lo)+"…"+F(sRF.hi)+")</span>")}${row("Tutti i titoli, pesi uguali",sAll)}${row("SPY buy &amp; hold",sSpy)}</table></div>
+    <div style="margin-top:8px;"><b>Verdetto momentum:</b> ${verd(pM,pM2)} — il ${pf(pM)} dei portafogli casuali ha uno Sharpe uguale o migliore (${pf(pM2)} nella seconda metà).<br>
+    <b>Verdetto momentum + SMA200:</b> ${verd(pF,pF2)} — il ${pf(pF)} dei casuali con lo stesso filtro fa uguale o meglio (${pf(pF2)} nella seconda metà).<br>
+    Differenza mensile rispetto a «tutti i titoli»: momentum ${P(dM.mu,2)} (t ${F(dM.t)}; seconda metà ${P(dM2.mu,2)}, t ${F(dM2.t)}) · con filtro ${P(dF.mu,2)} (t ${F(dF.t)}; seconda metà ${P(dF2.mu,2)}, t ${F(dF2.t)}).</div>
+    <div style="margin-top:10px;"><b>🎯 Classifica di oggi (${fd(n-1)})</b> <span style="color:var(--dim);">— i primi ${NSEL} per forza relativa a ${LB} mesi; nella variante con filtro si tengono solo quelli sopra la SMA200. Non è un consiglio di investimento.</span>
+      <div style="overflow:auto;max-height:260px;margin-top:4px;"><table><tr><th style="text-align:left;">Titolo</th><th>Momentum ${LB} mesi</th><th>Prezzo</th><th>SMA200</th></tr>${topTxt}</table></div></div>
+    ${fails.length?`<div style="color:#ff9f1c;margin-top:6px;">Non analizzati: ${fails.join(", ")}</div>`:""}
+    <div style="color:var(--dim);margin-top:8px;">Come leggerlo: conta il confronto con i portafogli casuali, non il rendimento assoluto (in un mercato che sale quasi tutto guadagna). Lo Sharpe è calcolato senza tasso privo di rischio. I titoli della lista sono ancora quotati: c'è survivorship bias, che favorisce chi compra i vincitori recenti. Dividendi esclusi. Ogni configurazione provata aumenta il rischio di un risultato fortunato. Risultati passati non garantiscono quelli futuri.</div></div>`;
 };
 // ── OPZIONI: livelli da call e put (Max Pain, muri, gamma exposure, movimento atteso) ──
 window._opt=null;
