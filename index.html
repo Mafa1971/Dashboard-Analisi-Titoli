@@ -11570,6 +11570,63 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
   };
 }
 
+// ── Livelli di supporto/resistenza settimanali e mensili (solo dati fino alla barra i, periodi completi) ──
+// Fonti: (W) pivot settimanali, (M) pivot mensili (peso 2), (B) estremi di "basi" di congestione settimanali (peso 2).
+// I livelli vicini (entro tol) si fondono in una zona; score = somma dei pesi. Parametri fissi, da non ritoccare guardando i risultati.
+const SR={wN:2,mN:2,tol:0.012,baseWeeks:5,baseMaxPct:0.08,wLook:260,mLook:120,minScore:2};
+function srLevels(S,i){
+  const D=S.dates,H=S.highs,L=S.lows,n=i+1;
+  const keyW=d=>{const t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()));const dow=(t.getUTCDay()+6)%7;t.setUTCDate(t.getUTCDate()-dow);return t.getTime();};
+  const keyM=d=>d.getUTCFullYear()*12+d.getUTCMonth();
+  const agg=kf=>{const B=[];let last=null;for(let j=0;j<n;j++){const d=D[j] instanceof Date?D[j]:new Date(D[j]);const k=kf(d);
+    if(k!==last){B.push({h:H[j],l:L[j],c:S.closes[j]});last=k;}else{const b=B[B.length-1];if(H[j]>b.h)b.h=H[j];if(L[j]<b.l)b.l=L[j];b.c=S.closes[j];}}
+    B.pop(); return B;}; // l'ultimo periodo è quello in corso (incompleto): escluso
+  const raw=[];
+  const piv=(B,N,look,tag,wt)=>{ for(let j=Math.max(N,B.length-look);j<B.length-N;j++){ let isH=true,isL=true;
+    for(let m=1;m<=N;m++){ if(!(B[j].h>B[j-m].h&&B[j].h>=B[j+m].h)) isH=false; if(!(B[j].l<B[j-m].l&&B[j].l<=B[j+m].l)) isL=false; }
+    if(isH) raw.push({p:B[j].h,w:wt,t:tag}); if(isL) raw.push({p:B[j].l,w:wt,t:tag}); } };
+  const W=agg(keyW),M=agg(keyM);
+  piv(W,SR.wN,SR.wLook,"W",1); piv(M,SR.mN,SR.mLook,"M",2);
+  const bw=SR.baseWeeks; let lastBase=-99;
+  for(let j=Math.max(bw-1,W.length-SR.wLook);j<W.length;j++){ let hi=-Infinity,lo=Infinity;
+    for(let m=j-bw+1;m<=j;m++){hi=Math.max(hi,W[m].h);lo=Math.min(lo,W[m].l);}
+    if((hi-lo)/W[j].c<=SR.baseMaxPct&&j-lastBase>=bw){ raw.push({p:hi,w:2,t:"B"},{p:lo,w:2,t:"B"}); lastBase=j; } }
+  raw.sort((a,b)=>a.p-b.p);
+  const Z=[]; raw.forEach(r=>{ const z=Z[Z.length-1];
+    if(z&&(r.p-z.hi)/z.hi<=SR.tol){ z.sum+=r.p;z.cnt++;z.hi=r.p;z.score+=r.w;z.t[r.t]=(z.t[r.t]||0)+1; }
+    else Z.push({lo:r.p,hi:r.p,sum:r.p,cnt:1,score:r.w,t:{[r.t]:1}}); });
+  return Z.map(z=>({p:z.sum/z.cnt,lo:z.lo,hi:z.hi,score:z.score,t:z.t})).filter(z=>z.score>=SR.minScore);
+}
+// Spazio dal prezzo di ingresso al primo livello "contro" (resistenza sopra se long, supporto sotto se short), in multipli del rischio
+function srRoom(S,t){
+  const Z=srLevels(S,Math.max(1,t.entryIdx-1)), long=t.dir==="long", e=t.entryPrice;
+  const c=(long?Z.filter(z=>z.p>e*1.002).sort((a,b)=>a.p-b.p):Z.filter(z=>z.p<e*0.998).sort((a,b)=>b.p-a.p))[0];
+  if(!c) return {none:true};
+  const dist=Math.abs(c.p-e); return {p:c.p,tags:Object.keys(c.t).join(""),score:c.score,pct:dist/e*100,R:t.initialRisk>0?dist/t.initialRisk:null};
+}
+window.btDrawLevels=function(boxId,idx){
+  const g=window._btCh[boxId]; if(!g) return;
+  (g.lvLines||[]).forEach(l=>{ try{ g.cs.removePriceLine(l); }catch(e){} }); g.lvLines=[];
+  const cb=el(boxId+"_lv2"); g.lvIdx=idx; if(cb&&!cb.checked) return;
+  const px=g.S.closes[idx], Z=srLevels(g.S,idx);
+  Z.filter(z=>Math.abs(z.p/px-1)<=0.3).forEach(z=>{
+    const col=z.t.M?"#e5e7eb":z.t.B?"#f472b6":"#fbbf24";
+    g.lvLines.push(g.cs.createPriceLine({price:z.p,color:col,lineWidth:z.score>=4?2:1,lineStyle:0,axisLabelVisible:false,title:Object.keys(z.t).join("")+z.score}));
+  });
+};
+
+// Tabella: com'è andata in base allo spazio che il prezzo aveva davanti (fino al primo livello W/M contro la posizione)
+function btRoomTable(S,T){
+  const B={none:[],lt1:[],r12:[],ge2:[]};
+  T.forEach(t=>{ const r=srRoom(S,t); t._room=r; (r.none?B.none:r.R<1?B.lt1:r.R<2?B.r12:B.ge2).push(t); });
+  const row=(lab,a)=>{ if(!a.length) return `<tr><td>${lab}</td><td>0</td><td colspan="3" style="color:var(--dim);">—</td></tr>`;
+    const wr=a.filter(t=>t.pnl>0).length/a.length*100, av=a.reduce((s,t)=>s+t.pnl,0)/a.length, avp=a.reduce((s,t)=>s+t.pnlPct,0)/a.length;
+    return `<tr><td>${lab}</td><td>${a.length}</td><td>${wr.toFixed(0)}%</td><td style="color:${av>=0?"#00d4b8":"#ff6b6b"};font-weight:700;">${av>=0?"+":""}${av.toFixed(0)}</td><td>${avp>=0?"+":""}${avp.toFixed(1)}%</td></tr>`; };
+  return `<div style="font-size:11px;margin:8px 0 4px;color:var(--txt);">🧱 Spazio fino al primo livello settimanale/mensile <i>contro</i> la posizione, al momento dell'ingresso</div>
+    <table style="font-size:11px;"><tr><th>Spazio (in multipli del rischio)</th><th>N. trade</th><th>Win rate</th><th>P&L medio</th><th>Rendimento medio</th></tr>
+    ${row("Meno di 1R (livello vicinissimo)",B.lt1)}${row("Tra 1R e 2R",B.r12)}${row("2R o più",B.ge2)}${row("Nessun livello davanti",B.none)}</table>`;
+}
+
 // ── Grafico del backtest: candele + ingressi/uscite + stop/target + SMA + punteggio ──
 window._btCh=window._btCh||{};
 function btTs(s){ return Math.floor(Date.parse(String(s).slice(0,10)+"T00:00:00Z")/1000); }
@@ -11584,6 +11641,7 @@ function drawBtChartPanel(boxId,S,R,title){
   const avgBars=T.length?T.reduce((s,t)=>s+(t.exitIdx-t.entryIdx),0)/T.length:0;
   const gapS=stops.filter(t=>long?t.exitPrice<t.stop0*0.995:t.exitPrice>t.stop0*1.005).length;
   const diag=`<b>${T.length}</b> trade · Target <b style="color:#00d4b8;">${tgts.length}</b> · Stop <b style="color:#ff6b6b;">${stops.length}</b> (${T.length?(stops.length/T.length*100).toFixed(0):0}%) · altre uscite ${T.length-tgts.length-stops.length} · stop colpiti entro 3 barre dall'ingresso: <b>${quick}</b> · durata media ${avgBars.toFixed(1)} barre`;
+  let roomHtml=""; try{ roomHtml=btRoomTable(S,T); }catch(e){ console.error("room",e); }
   const id=s=>boxId+"_"+s;
   box.innerHTML=`
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
@@ -11596,11 +11654,13 @@ function drawBtChartPanel(boxId,S,R,title){
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma50")}" checked onchange="btToggle('${boxId}')"> SMA 50</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("sma200")}" checked onchange="btToggle('${boxId}')"> SMA 200</label>
       <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv")}" checked onchange="btToggle('${boxId}')"> Stop/Target</label>
+      <label class="chk" style="font-size:10px;"><input type="checkbox" id="${id("lv2")}" checked onchange="btToggle('${boxId}')"> Livelli W/M</label>
     </div>
-    <div style="font-size:10px;color:var(--dim);margin-bottom:6px;">▲/▼ ingresso (numero = punteggio) · ● uscita (TP = target, SL = stop, BE = stop spostato) · linea rossa = stop iniziale · linea verde = target · sotto: punteggio 0-100 con la soglia gialla (cerchi = giorno del segnale).</div>
+    <div style="font-size:10px;color:var(--dim);margin-bottom:6px;">▲/▼ ingresso (numero = punteggio) · ● uscita (TP = target, SL = stop, TR = trailing in profitto, BE = stop trailing/breakeven in perdita o pareggio) · linea rossa = stop iniziale · linea verde = target · <span style="color:#fbbf24;">giallo = livello settimanale</span>, <span style="color:#e5e7eb;">bianco = mensile</span>, <span style="color:#f472b6;">rosa = base di congestione</span> (numero = forza; linea spessa = forte) · sotto: punteggio 0-100 con la soglia gialla.</div>
     <div id="${id("p")}" style="height:380px;"></div>
     <div id="${id("s")}" style="height:130px;margin-top:2px;"></div>
     <div style="font-size:11px;margin:8px 0;color:var(--txt);">🔎 ${diag}</div>
+    ${roomHtml}
     <div id="${id("info")}" style="font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);">Clicca su un trade nel grafico o nella tabella sotto per vedere perché è entrato e come è andata.</div>`;
   const opt=h=>({width:box.clientWidth||800,height:h,layout:{background:{color:"#111827"},textColor:"#7d8aa3"},grid:{vertLines:{color:"#1e2d45"},horzLines:{color:"#1e2d45"}},timeScale:{borderColor:"#1e2d45",timeVisible:false},rightPriceScale:{borderColor:"#1e2d45"}});
   const c1=LightweightCharts.createChart(el(id("p")),opt(380)), c2=LightweightCharts.createChart(el(id("s")),opt(130));
@@ -11653,6 +11713,7 @@ window.btToggle=function(boxId){
   const g=window._btCh[boxId]; if(!g) return; const on=s=>{ const c=el(boxId+"_"+s); return c&&c.checked; };
   g.s50.ser.setData(on("sma50")?g.s50.d:[]); g.s200.ser.setData(on("sma200")?g.s200.d:[]);
   g.stopSer.setData(on("lv")?g.stopD:[]); g.tpSer.setData(on("lv")?g.tpD:[]);
+  btDrawLevels(boxId,g.lvIdx!=null?g.lvIdx:g.n-1);
 };
 window.btRange=function(boxId,days){
   const g=window._btCh[boxId]; if(!g) return;
@@ -11666,6 +11727,9 @@ window.btShowTrade=function(boxId,k){
   const comps=(t.entryComps||[]).filter(c=>c.val!=null).map(c=>{ const col=c.val>=60?"#00d4b8":c.val>=40?"#ffd23f":"#ff6b6b";
     return `<div style="display:flex;align-items:center;gap:6px;font-size:10px;"><span style="width:190px;color:var(--dim);">${c.label} <span style="opacity:.7;">(peso ${c.weight})</span></span><span style="flex:1;max-width:160px;height:6px;background:#1e2d45;border-radius:3px;"><span style="display:block;height:6px;width:${Math.max(0,Math.min(100,c.val))}%;background:${col};border-radius:3px;"></span></span><b style="width:28px;text-align:right;color:${col};">${Math.round(c.val)}</b></div>`; }).join("");
   el(boxId+"_info").innerHTML=`<div style="color:var(--txt);margin-bottom:6px;"><b>Trade #${k+1}</b> · ${t.dir==="long"?"Long":"Short"} · ingresso <b>${t.entryDate}</b> a ${cur} ${f(t.entryPrice)} · stop iniziale ${f(t.stop0)} · target ${t.target!=null?f(t.target):"trailing"} · uscita <b>${t.exitDate}</b> a ${cur} ${f(t.exitPrice)} (${t.exitReason}) · <b style="color:${t.pnl>=0?"#00d4b8":"#ff6b6b"};">${t.pnl>=0?"+":""}${t.pnl.toFixed(0)} ${cur} (${t.pnlPct>=0?"+":""}${t.pnlPct.toFixed(1)}%)</b>${Rm!=null?` · <b>${Rm>=0?"+":""}${Rm.toFixed(2)}R</b>`:""} · durata ${t.exitIdx-t.entryIdx} barre · punteggio all'ingresso <b>${t.entryScore}</b>/100</div>${comps?`<div style="display:grid;gap:3px;">${comps}</div>`:""}`;
+  try{ const r=t._room||srRoom(g.S,t); const sd=t.dir==="long"?"resistenza":"supporto";
+    el(boxId+"_info").insertAdjacentHTML("beforeend",`<div style="margin-top:6px;color:var(--txt);font-size:11px;">🧱 ${r.none?`Nessun livello W/M ${sd} davanti al prezzo.`:`Primo livello ${sd} a <b>${cur} ${r.p.toFixed(2)}</b> (${r.tags}, forza ${r.score}): a ${r.pct.toFixed(1)}% dall'ingresso${r.R!=null?` = <b>${r.R.toFixed(1)}R</b>`:""}.`} <span style="color:var(--dim);">Nel grafico sono mostrati i livelli noti il giorno del segnale.</span></div>`); }catch(e){}
+  try{ btDrawLevels(boxId,Math.max(1,t.entryIdx-1)); }catch(e){}
   const a=g.ds[t.entryIdx], b=g.ds[t.exitIdx];
   try{ g.c1.timeScale().setVisibleRange({from:a-70*86400,to:b+40*86400}); }catch(e){}
 };
