@@ -4879,14 +4879,15 @@ async function tryFetchFundamentalsFromYahoo(ticker){
       });
     });
 
-    const revMap=byType["annualTotalRevenue"];
+    // le date vengono dai ricavi; se Yahoo non li dà (es. alcuni titoli di Borsa Italiana) si usano utile netto o totale attivo
+    const revMap=["annualTotalRevenue","annualOperatingRevenue","annualNetIncome","annualTotalAssets"].map(k=>byType[k]).find(m=>m&&Object.keys(m).length>0);
     if(!revMap || Object.keys(revMap).length===0){ window._fundYahooWhy="Yahoo risponde ma senza ricavi annuali (campi ricevuti: "+(Object.keys(byType).join(", ")||"nessuno")+")"; return null; } // niente ricavi = dati inutilizzabili
 
     const g=(key,date)=> byType[key] && byType[key][date]!=null ? byType[key][date] : null;
     const dates=Object.keys(revMap).sort(); // "YYYY-MM-DD" si ordina correttamente come stringa
 
     const rows=dates.slice(-8).map(date=>{
-      const revenue=g("annualTotalRevenue",date);
+      const revenue=g("annualTotalRevenue",date)??g("annualOperatingRevenue",date);
       const netIncome=g("annualNetIncome",date);
       const opCF=g("annualOperatingCashFlow",date);
       const capex=g("annualCapitalExpenditure",date);
@@ -4911,6 +4912,7 @@ async function tryFetchFundamentalsFromYahoo(ticker){
         fcf: (opCF!=null&&capex!=null)?(opCF+capex):null
       };
     });
+    window._fundNoRev=rows.length>0&&rows.every(r=>r.revenue==null);
     return rows.length ? rows : null;
   }catch(e){ window._fundYahooWhy="errore nella chiamata a Yahoo: "+(e&&e.message||e); return null; }
 }
@@ -4942,7 +4944,7 @@ async function _loadFundamentalsCore(opts){
     let rows=await tryFetchFundamentalsFromEdgar(STOCK.ticker);
     let fundSource="SEC EDGAR (gratis, fino a 12 anni)";
     if(rows&&window._edgarSplitOk===false) fundSource+=" ⚠️ frazionamenti non corretti (Yahoo non ha risposto): ricarica per rifare il calcolo";
-    if(!rows){ rows=await tryFetchFundamentalsFromYahoo(STOCK.ticker); fundSource="Yahoo (gratis)"; }
+    if(!rows){ window._fundNoRev=false; rows=await tryFetchFundamentalsFromYahoo(STOCK.ticker); fundSource="Yahoo (gratis)"; if(rows&&window._fundNoRev) fundSource+=" ⚠️ Yahoo non fornisce i ricavi di questo titolo: margini e crescita dei ricavi non calcolabili"; }
 
     if(!rows && opts.yahooOnly){ el("fundStatus").textContent="⚠️ Yahoo non ha i bilanci di questo titolo"+(window._fundYahooWhy?" ("+window._fundYahooWhy+")":"")+". Premi CARICA DATI per provare Alpha Vantage (usa 3 richieste del limite giornaliero)."; return; }
     if(!rows){
