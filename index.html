@@ -11587,8 +11587,10 @@ function drawBtChartPanel(boxId,S,R,title){
   // pannello punteggio
   const sc=c2.addLineSeries({color:"#4fa3ff",lineWidth:1,priceLineVisible:false,lastValueVisible:true,
     autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})});
-  const sd=[]; (R.scoreSeries||[]).forEach(p=>{ sd.push({time:ds[p.i],value:p.score}); });
-  sc.setData(sd);
+  // stessa griglia temporale delle candele (con "buchi" nei giorni senza punteggio),
+  // così i due grafici hanno gli stessi indici e restano sincronizzati senza zoom indesiderati
+  const scMap=new Map(); (R.scoreSeries||[]).forEach(p=>scMap.set(ds[p.i],p.score));
+  sc.setData(cd.map(x=>scMap.has(x.time)?{time:x.time,value:scMap.get(x.time)}:{time:x.time}));
   sc.createPriceLine({price:R.threshold,color:"#ffd23f",lineStyle:2,lineWidth:1,axisLabelVisible:true,title:"soglia"});
   const sm=[]; T.forEach(t=>{ if(t.entryIdx>0) sm.push({time:ds[t.entryIdx-1],position:"inBar",shape:"circle",color:"#00d4b8"}); });
   sm.sort((a,b)=>a.time-b.time); sc.setMarkers(sm);
@@ -11597,9 +11599,9 @@ function drawBtChartPanel(boxId,S,R,title){
   btToggle(boxId);
   // sincronizza i due grafici
   let lock=false;
-  const sync=(from,to)=>r=>{ if(!r||lock) return; lock=true; try{ to.timeScale().setVisibleRange(r); }catch(e){} lock=false; };
-  c1.timeScale().subscribeVisibleTimeRangeChange(sync(c1,c2));
-  c2.timeScale().subscribeVisibleTimeRangeChange(sync(c2,c1));
+  const sync=to=>r=>{ if(!r||lock) return; lock=true; try{ to.timeScale().setVisibleLogicalRange(r); }catch(e){} lock=false; };
+  c1.timeScale().subscribeVisibleLogicalRangeChange(sync(c2));
+  c2.timeScale().subscribeVisibleLogicalRangeChange(sync(c1));
   c1.subscribeClick(p=>{ if(!p||p.time==null) return; const t=p.time;
     let k=T.findIndex(x=>ds[x.entryIdx]<=t&&t<=ds[x.exitIdx]+86400);
     if(k<0){ let best=1e18; T.forEach((x,j)=>{ const d=Math.min(Math.abs(ds[x.entryIdx]-t),Math.abs(ds[x.exitIdx]-t)); if(d<best){best=d;k=j;} }); if(best>20*86400) return; }
