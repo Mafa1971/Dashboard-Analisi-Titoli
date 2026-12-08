@@ -186,7 +186,7 @@ exports.handler = async function (event) {
   // semplicemente null (nessun crash) e andrà aggiornato qui il nome campo.
   if (type === "fundamentals") {
     const types = [
-      "annualTotalRevenue", "annualNetIncome", "annualGrossProfit", "annualEBIT",
+      "annualTotalRevenue", "annualOperatingRevenue", "annualNetIncome", "annualGrossProfit", "annualEBIT",
       "annualTotalAssets", "annualStockholdersEquity", "annualRetainedEarnings",
       "annualCurrentAssets", "annualCurrentLiabilities", "annualLongTermDebt",
       "annualTotalLiabilitiesNetMinorityInterest", "annualOrdinarySharesNumber",
