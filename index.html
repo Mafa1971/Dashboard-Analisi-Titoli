@@ -958,6 +958,19 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <div id="selWrap" style="overflow-x:auto;"></div>
           </div>
 
+          <div class="panel" data-sub="bt">
+            <div class="panel-title">🎯 TEST CON SELEZIONE MOMENTUM: la strategia swing rende di più solo sui titoli forti?</div>
+            <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Usa la lista e la liquidità del test di selezione qui sopra. Ogni fine mese si classificano i titoli per <b>momentum 12-1 mesi</b> (solo dati passati) e la strategia può aprire posizioni <b>solo sui titoli nel primo 30%</b> di quel mese. Si confrontano tre versioni sugli stessi titoli: <b>A</b> strategia senza selezione, <b>B</b> strategia con selezione, <b>C</b> ingressi casuali con la stessa selezione e la stessa uscita. Se B batte A e C, il vantaggio regge anche dopo ingressi, stop e uscite. Configurazione: trailing 3×ATR a chiusura, anti-inseguimento 2,5 ATR, soglia, capitale, rischio, riscaldamento e commissioni come sopra. Può richiedere diversi minuti.</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+              <label style="font-size:11px;color:var(--dim);">Prove casuali: <input type="number" id="gtRuns" value="30" min="10" max="200" style="width:55px;"></label>
+              <label style="font-size:11px;color:var(--dim);">Primo <input type="number" id="gtTop" value="30" min="10" max="60" style="width:45px;">% per momentum</label>
+              <button class="btn primary" onclick="runGatedTest()">🎯 AVVIA TEST CON SELEZIONE</button>
+              <button class="btn ghost" onclick="stopMultiTest()">⏹ Ferma</button>
+            </div>
+            <div id="gtStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
+            <div id="gtWrap" style="overflow-x:auto;"></div>
+          </div>
+
           <div class="panel" data-sub="cmp">
             <div class="panel-title">🆚 CONFRONTA STRATEGIE — quale stile si adatta meglio a questo titolo?</div>
             <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Lancia il backtest più volte sullo stesso titolo, una volta per ogni strategia selezionata, usando gli stessi parametri impostati sopra (direzione, soglia, capitale, rischio, riscaldamento, commissioni) ma con un ricalcolo del punteggio 0-100 che pesa diversamente gli stessi 8 componenti (Trend, Momentum, Struttura ICT, Markov, Regime, Volume, Candlestick, Rischio Order Block) a seconda dello stile. Utile per capire se questo titolo si comporta meglio come trend-following, swing, momentum o puro incrocio di medie.</div>
@@ -11464,6 +11477,7 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
   // Timing strutturale (opts.trig="brk"): entra SOLO alla rottura dell'ultimo massimo di swing confermato (long) / minimo (short),
   // con struttura coerente (minimo crescente / massimo decrescente) e prezzo oltre EMA50; una sola entrata per livello rotto.
   // Stop = ultimo swing opposto confermato (± 0.1 ATR). Pivot confermato solo dopo K barre → nessun look-ahead.
+  const gateArr=(opts&&opts.gate)||null;
   const randOn=!!(opts&&opts.rand), randP=randOn?opts.rand.p:0, randRisk=randOn?opts.rand.risk:0;
   let rng=null, atr14=null;
   if(randOn){ let a=(opts.rand.seed>>>0)||1; rng=()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
@@ -11572,6 +11586,7 @@ function simulateBacktestCore(stockData, direction, horizon, threshold, startCap
     }
 
     // Nessuna posizione aperta: ricalcola lo score SOLO sui dati fino a i (incluso)
+    if(gateArr&&!gateArr[i]) continue; // selezione esterna (es. momentum): fuori dall'universo scelto non si entra
     let res;
     if(randOn){
       // controllo "ingressi casuali": stessa uscita/filtri, ma ingresso a caso con stop a distanza percentuale fissa (la mediana di quella della strategia)
@@ -12062,6 +12077,88 @@ window.runSelectionTest=async function(){
     h+=`<tr><td${r.name.startsWith("CONTROLLO")?' style="color:var(--dim);"':""}>${r.name}</td><td>${r.nSel.toFixed(1)}</td><td style="${col(r.ex21)};font-weight:700;">${f(r.ex21,2,"%")}</td><td style="font-weight:${sig?700:400};">${f(r.t21,1)}</td><td style="${col(r.ex63)}">${f(r.ex63,2,"%")}</td><td>${f(r.t63,1)}</td><td>${r.hit==null?"—":r.hit.toFixed(0)+"%"}</td><td><span style="${col(r.h1)}">${f(r.h1,2,"%")}</span> / <span style="${col(r.h2)}">${f(r.h2,2,"%")}</span></td></tr>`; });
   h+=`</table><div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">Titoli scaricati: <b>${ok}</b> · mesi analizzati: <b>${months.length}</b> · rendimento medio a 21 giorni di tutti i titoli: <b>${uAll.length?(mean(uAll)*100).toFixed(2):"—"}%</b>.<br><span style="color:var(--dim);">Come leggere: "rend. extra" è quanto i selezionati hanno fatto in più (o in meno) della media di tutti i titoli nei 21 o 63 giorni successivi. Un t-stat sopra 2 (o sotto -2) indica che la differenza difficilmente è casuale; tra -2 e 2 non si può distinguere dal caso. Conta che il segno sia lo stesso nelle due metà del periodo. La riga di controllo (sotto la SMA200) dovrebbe fare l'opposto delle regole di trend: se non lo fa, il risultato è sospetto. I mesi vicini si sovrappongono nei rendimenti a 63 giorni, quindi quel t-stat è gonfiato.</span></div>`;
   wrap.innerHTML=h; st.textContent=`✅ Test completato su ${ok} titoli.`;
+};
+// ── Test con selezione momentum: A = strategia libera, B = strategia solo sui titoli nel primo X% per momentum, C = ingressi casuali con la stessa selezione ──
+window.runGatedTest=async function(){
+  const st=el("gtStatus"), wrap=el("gtWrap");
+  const list=el("selTickers").value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+  const liqMin=(parseFloat(el("selLiq").value)||0)*1e6, topPct=Math.min(60,Math.max(10,parseFloat(el("gtTop").value)||30))/100;
+  const threshold=parseFloat(el("btThreshold").value)||60, startCapital=parseFloat(el("btCapital").value)||2500;
+  const riskPct=Math.min(100,Math.max(0.1,parseFloat(el("btRiskPct").value)||2)), warmup=Math.max(260,parseInt(el("btWarmup").value)||260);
+  const runs=Math.max(10,Math.min(200,parseInt(el("gtRuns").value)||30)), horizon=el("stratHorizon").value;
+  const TR={type:"trailing",trailingATRMult:3,targetR:null,breakevenR:null};
+  const yield_=()=>new Promise(r=>setTimeout(r,0));
+  const med=a=>{ const b=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); return b.length?(b.length%2?b[(b.length-1)/2]:(b[b.length/2-1]+b[b.length/2])/2):null; };
+  const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  window._mtStop=false;
+  // 1) dati di tutti i titoli (serve per la classifica trasversale)
+  const D=[];
+  for(let k=0;k<list.length;k++){
+    if(window._mtStop){ st.textContent="⏹ Fermato."; return; }
+    const t=list[k]; st.textContent=`⏳ ${k+1}/${list.length} · ${t}: scarico dati...`; await yield_();
+    try{ const S=parseYahooResult(await fetchYahoo(t,"max","1d",0,Math.floor(Date.now()/1000))); if(S.closes.length>=warmup+300){ S.ticker=t; D.push(S); } }catch(e){ console.warn("gate",t,e); }
+  }
+  if(D.length<10){ st.textContent="Servono almeno 10 titoli con storico sufficiente."; return; }
+  // 2) momentum 12-1 a fine mese e classifica per mese (solo dati passati)
+  const byM=new Map();
+  D.forEach((S,ti)=>{ const c=S.closes,v=S.volumes,d=S.dates,n=c.length;
+    const pdv=[0]; for(let i=0;i<n;i++) pdv.push(pdv[i]+c[i]*(v[i]||0));
+    S._me=[]; // [{i,m,mom,dv}]
+    for(let i=252;i<n-1;i++){ if(d[i].getUTCMonth()===d[i+1].getUTCMonth()) continue;
+      const o={ti,i,mom:c[i-21]/c[i-252]-1,dv:(pdv[i+1]-pdv[i-59])/60}; S._me.push(o);
+      if(o.dv<liqMin) continue; const m=d[i].getUTCFullYear()*12+d[i].getUTCMonth(); (byM.get(m)||byM.set(m,[]).get(m)).push(o); } });
+  byM.forEach(a=>{ if(a.length<8){ a.forEach(o=>o.top=false); return; } const r=a.slice().sort((x,y)=>y.mom-x.mom); r.forEach((o,i)=>{ o.top=(i/a.length)<=topPct; }); });
+  // 3) filtro causale per barra: vale dal giorno del fine mese in poi, fino al fine mese successivo
+  D.forEach(S=>{ const n=S.closes.length, g=new Uint8Array(n); let cur=0, p=0; const me=S._me;
+    for(let i=0;i<n;i++){ while(p<me.length&&me[p].i<=i){ cur=me[p].top?1:0; p++; } g[i]=cur; } S._gate=g; });
+  // 4) strategia A, B e casuali C
+  const rows=[], poolA=[], poolB=[], poolC=Array.from({length:runs},()=>[]);
+  const pf=T=>{ const w=T.filter(x=>x>0).reduce((a,x)=>a+x,0), l=-T.filter(x=>x<0).reduce((a,x)=>a+x,0); return l>0?w/l:(w>0?Infinity:null); };
+  const render=()=>{
+    const f=(v,d=1,sf="")=>v==null||!isFinite(v)?"—":(v>=0&&sf==="%"?"+":"")+v.toFixed(d)+sf;
+    let h=`<table style="font-size:11px;"><tr><th>Titolo</th><th>% giorni selezionato</th><th>A · N. trade</th><th>A · PF</th><th>A · CAGR</th><th>B · N. trade</th><th>B · PF</th><th>B · CAGR</th><th>B · Max DD</th><th>C · CAGR casuale (mediana)</th><th>Casuali che battono B</th></tr>`;
+    rows.forEach(r=>{ if(r.err){ h+=`<tr style="opacity:.6;"><td>${r.t}</td><td colspan="10" style="color:var(--dim);">${r.err}</td></tr>`; return; }
+      const bc=r.pBeat==null?"var(--dim)":r.pBeat<=0.1?"#00d4b8":r.pBeat>=0.5?"#ff6b6b":"#ffd23f";
+      h+=`<tr><td style="font-weight:700;">${r.t}</td><td>${r.sel.toFixed(0)}%</td><td>${r.aN}</td><td>${r.aPf==null?"∞":r.aPf.toFixed(2)}</td><td>${f(r.aC,1,"%")}</td>
+        <td>${r.bN}</td><td>${r.bPf==null?"—":(r.bPf===Infinity?"∞":r.bPf.toFixed(2))}</td><td style="font-weight:700;color:${(r.bC??0)>=0?"#00d4b8":"#ff6b6b"};">${f(r.bC,1,"%")}</td><td>${r.bDD==null?"—":"-"+r.bDD.toFixed(0)+"%"}</td>
+        <td>${f(r.cC,1,"%")}</td><td style="color:${bc};font-weight:700;">${r.pBeat==null?"—":Math.round(r.pBeat*100)+"%"}</td></tr>`; });
+    const ok=rows.filter(r=>!r.err);
+    if(ok.length){
+      h+=`<tr style="background:rgba(79,163,255,0.08);font-weight:700;"><td>Mediana (${ok.length})</td><td>${med(ok.map(r=>r.sel)).toFixed(0)}%</td><td>${med(ok.map(r=>r.aN))}</td><td>${f(med(ok.map(r=>r.aPf)),2)}</td><td>${f(med(ok.map(r=>r.aC)),1,"%")}</td><td>${med(ok.map(r=>r.bN))}</td><td>${f(med(ok.map(r=>r.bPf)),2)}</td><td>${f(med(ok.map(r=>r.bC)),1,"%")}</td><td></td><td>${f(med(ok.map(r=>r.cC)),1,"%")}</td><td>${f(med(ok.map(r=>r.pBeat))*100,0,"%")}</td></tr>`; }
+    h+=`</table>`;
+    if(poolB.length){
+      const mA=mean(poolA.map(x=>x.pct)), mB=mean(poolB.map(x=>x.pct)), cR=poolC.filter(a=>a.length).map(a=>mean(a.map(x=>x.pct))), cPf=poolC.filter(a=>a.length).map(a=>pf(a.map(x=>x.pnl)));
+      const beat=cR.filter(x=>x>=mB).length/Math.max(1,cR.length), cm=med(cR), cpf=med(cPf);
+      h+=`<table style="font-size:12px;margin-top:10px;"><tr><th>Insieme di tutti i trade</th><th>N. trade</th><th>Rendimento medio per trade</th><th>Profit Factor</th></tr>
+        <tr><td>A · strategia senza selezione</td><td>${poolA.length}</td><td>${f(mA,2,"%")}</td><td>${f(pf(poolA.map(x=>x.pnl)),2)}</td></tr>
+        <tr style="font-weight:700;"><td>B · strategia con selezione momentum</td><td>${poolB.length}</td><td style="color:${mB>=mA?"#00d4b8":"#ff6b6b"};">${f(mB,2,"%")}</td><td>${f(pf(poolB.map(x=>x.pnl)),2)}</td></tr>
+        <tr><td>C · ingressi casuali con la stessa selezione (mediana di ${cR.length} prove)</td><td>${Math.round(med(poolC.filter(a=>a.length).map(a=>a.length)))}</td><td>${f(cm,2,"%")}</td><td>${f(cpf,2)}</td></tr></table>
+        <div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">📊 Prove casuali con rendimento medio per trade <b>pari o superiore a B</b>: <b style="color:${beat<=0.1?"#00d4b8":beat>=0.5?"#ff6b6b":"#ffd23f"};">${Math.round(beat*100)}%</b> (sotto il 10% = B è difficile da spiegare col caso; sopra il 50% = nessun vantaggio dimostrato) · titoli in cui B ha CAGR maggiore di A: <b>${ok.filter(r=>(r.bC??-99)>(r.aC??-99)).length}/${ok.length}</b> · B maggiore del casuale: <b>${ok.filter(r=>(r.bC??-99)>(r.cC??-99)).length}/${ok.length}</b>.<br><span style="color:var(--dim);">Attenzione: B opera solo una parte dei giorni, quindi il CAGR per titolo non è paragonabile alla lettera con A; i confronti equi sono il rendimento medio per trade e il Profit Factor sull'insieme dei trade. Restano i limiti già visti: titoli di oggi (survivorship), solo grandi capitalizzazioni, nessun costo di ribilanciamento.</span></div>`; }
+    wrap.innerHTML=h; };
+  for(let k=0;k<D.length;k++){
+    if(window._mtStop){ st.textContent="⏹ Fermato."; break; }
+    const S=D[k], t=S.ticker, n=S.closes.length, g=S._gate; const sel=g.slice(warmup).reduce((a,x)=>a+x,0)/(n-warmup)*100;
+    try{
+      const cps=!el("btUseCommissions").checked?0:(S.currency==="USD"?(parseFloat(el("btCommUSD").value)||0):(parseFloat(el("btCommEUR").value)||0));
+      st.textContent=`⏳ ${k+1}/${D.length} · ${t}: strategia senza selezione...`; await yield_();
+      const A=simulateBacktestCore(S,"long",horizon,threshold,startCapital,riskPct,warmup,cps,null,TR,{ext:2.5});
+      st.textContent=`⏳ ${k+1}/${D.length} · ${t}: strategia con selezione...`; await yield_();
+      const B=simulateBacktestCore(S,"long",horizon,threshold,startCapital,riskPct,warmup,cps,null,TR,{ext:2.5,gate:g});
+      const row={t,sel,aN:A.error?0:A.trades.length,aPf:A.error?null:A.stats.profitFactor,aC:A.error?null:A.stats.cagr,bN:B.error?0:B.trades.length,bPf:null,bC:null,bDD:null,cC:null,pBeat:null};
+      if(!A.error) A.trades.forEach(x=>poolA.push({pct:x.pnlPct,pnl:x.pnl}));
+      if(!B.error){ row.bPf=B.stats.profitFactor; row.bC=B.stats.cagr; row.bDD=B.stats.maxDrawdownPct; B.trades.forEach(x=>poolB.push({pct:x.pnlPct,pnl:x.pnl}));
+        if(B.trades.length>=3){
+          const mr=med(B.trades.map(x=>x.initialRisk/x.entryPrice)), inPos=B.trades.reduce((a,x)=>a+(x.exitIdx-x.entryIdx+1),0);
+          let gd=0; for(let i=warmup;i<n;i++) gd+=g[i]; const flat=Math.max(1,gd-inPos), p=Math.min(0.5,B.trades.length/flat), rC=[];
+          for(let q=0;q<runs;q++){ if(q%10===0){ st.textContent=`⏳ ${k+1}/${D.length} · ${t}: prove casuali ${q}/${runs}...`; await yield_(); }
+            const rr=simulateBacktestCore(S,"long",horizon,threshold,startCapital,riskPct,warmup,cps,null,TR,{ext:2.5,gate:g,rand:{p,risk:mr,seed:1000+q*7919+k*31}});
+            if(!rr.error&&rr.stats){ if(rr.stats.cagr!=null) rC.push(rr.stats.cagr); rr.trades.forEach(x=>poolC[q].push({pct:x.pnlPct,pnl:x.pnl})); } }
+          row.cC=med(rC); if(rC.length) row.pBeat=rC.filter(x=>x>=(row.bC??-99)).length/rC.length; } }
+      rows.push(row);
+    }catch(e){ rows.push({t,err:"errore: "+(e&&e.message?e.message:e)}); }
+    render();
+  }
+  if(!window._mtStop) st.textContent=`✅ Test completato su ${rows.filter(r=>!r.err).length} titoli.`;
 };
 window.runBtSteps=function(){
   if(!STOCK){ el("btStatus").textContent="Analizza prima un titolo"; return; }
