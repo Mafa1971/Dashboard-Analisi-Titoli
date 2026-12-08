@@ -945,6 +945,19 @@ td{padding:6px 6px;border-top:1px solid #1a2030;text-align:center;}
             <div id="mtWrap" style="overflow-x:auto;"></div>
           </div>
 
+          <div class="panel" data-sub="bt">
+            <div class="panel-title">🧲 TEST DI SELEZIONE: i titoli con trend forte rendono di più?</div>
+            <div style="font-size:10px;color:var(--dim);margin-bottom:10px;">Ogni fine mese, per ogni titolo, si guardano <b>solo i dati disponibili fino a quel giorno</b> e si verifica se la regola di selezione lo include. Poi si misura il rendimento dei 21 e 63 giorni successivi, confrontato con la <b>media di tutti i titoli nello stesso mese</b> (così il rialzo generale del mercato non conta). Se la regola funziona, i selezionati battono la media in modo costante, con un t-stat sopra 2 circa. Liquidità: si escludono i titoli con volume medio in dollari (60 giorni) sotto la soglia. <b>Limite:</b> la lista contiene titoli di oggi, quindi chi è fallito o uscito dall'indice manca (survivorship bias): il risultato tende a essere ottimistico.</div>
+            <textarea id="selTickers" rows="3" style="width:100%;font-size:11px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px;">AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, COST, NFLX, AMD, ADBE, CSCO, PEP, INTC, QCOM, TXN, AMGN, HON, SBUX, INTU, ISRG, BKNG, MU, LRCX, PANW, JPM, V, MA, UNH, XOM, CVX, JNJ, PG, HD, KO, WMT, MRK, ABBV, LLY, BAC, WFC, DIS, NKE, BA, CAT, GE, IBM, ORCL, CRM, PYPL, UBER, PLTR, COIN, SNAP, SMCI, T, VZ, MCD, MMM</textarea>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+              <label style="font-size:11px;color:var(--dim);">Liquidità minima (milioni $ al giorno): <input type="number" id="selLiq" value="50" min="0" style="width:65px;"></label>
+              <button class="btn primary" onclick="runSelectionTest()">🧲 AVVIA TEST DI SELEZIONE</button>
+              <button class="btn ghost" onclick="stopMultiTest()">⏹ Ferma</button>
+            </div>
+            <div id="selStatus" style="font-size:11px;color:var(--gold);margin-bottom:8px;"></div>
+            <div id="selWrap" style="overflow-x:auto;"></div>
+          </div>
+
           <div class="panel" data-sub="cmp">
             <div class="panel-title">🆚 CONFRONTA STRATEGIE — quale stile si adatta meglio a questo titolo?</div>
             <div style="font-size:10px;color:var(--dim);margin-bottom:12px;">Lancia il backtest più volte sullo stesso titolo, una volta per ogni strategia selezionata, usando gli stessi parametri impostati sopra (direzione, soglia, capitale, rischio, riscaldamento, commissioni) ma con un ricalcolo del punteggio 0-100 che pesa diversamente gli stessi 8 componenti (Trend, Momentum, Struttura ICT, Markov, Regime, Volume, Candlestick, Rischio Order Block) a seconda dello stile. Utile per capire se questo titolo si comporta meglio come trend-following, swing, momentum o puro incrocio di medie.</div>
@@ -11990,6 +12003,65 @@ window.runMultiTest=async function(){
     render();
   }
   if(!window._mtStop) st.textContent=`✅ Test completato su ${rows.filter(r=>!r.err).length} titoli.`;
+};
+
+// ── Test di selezione causale: la regola (calcolata solo sul passato) prevede rendimenti futuri migliori della media? ──
+window.runSelectionTest=async function(){
+  const st=el("selStatus"), wrap=el("selWrap");
+  const list=el("selTickers").value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+  const liqMin=(parseFloat(el("selLiq").value)||0)*1e6, yield_=()=>new Promise(r=>setTimeout(r,0));
+  window._mtStop=false; const obs=[]; let ok=0;
+  for(let k=0;k<list.length;k++){
+    if(window._mtStop){ st.textContent="⏹ Fermato."; return; }
+    const t=list[k]; st.textContent=`⏳ ${k+1}/${list.length} · ${t}: scarico dati...`; await yield_();
+    try{
+      const S=parseYahooResult(await fetchYahoo(t,"max","1d",0,Math.floor(Date.now()/1000))), n=S.closes.length, c=S.closes, h=S.highs, v=S.volumes, d=S.dates;
+      if(n<400) continue; ok++;
+      const pre=[0]; for(let i=0;i<n;i++) pre.push(pre[i]+c[i]);
+      const sma=(i,w)=>(pre[i+1]-pre[i+1-w])/w;
+      const pdv=[0]; for(let i=0;i<n;i++) pdv.push(pdv[i]+c[i]*(v[i]||0));
+      for(let i=252;i<n-1;i++){
+        const nx=d[i+1]; if(d[i].getUTCMonth()===nx.getUTCMonth()) continue; // solo ultimo giorno del mese
+        const f21=i+21<n?c[i+21]/c[i]-1:null, f63=i+63<n?c[i+63]/c[i]-1:null; if(f21==null) continue;
+        let hi=-1; for(let j=i-251;j<=i;j++) if(h[j]>hi) hi=h[j];
+        obs.push({t,m:d[i].getUTCFullYear()*12+d[i].getUTCMonth(),f21,f63,
+          s50:sma(i,50),s200:sma(i,200),px:c[i],mom:c[i-21]/c[i-252]-1,nh:c[i]/hi-1,dv:(pdv[i+1]-pdv[i-59])/60,
+          s200p:sma(i-21,200)});
+      }
+    }catch(e){ console.warn("selezione",t,e); }
+  }
+  st.textContent="⏳ Calcolo..."; await yield_();
+  const byM=new Map(); obs.forEach(o=>{ if(o.dv<liqMin) return; (byM.get(o.m)||byM.set(o.m,[]).get(o.m)).push(o); });
+  // rank momentum per mese
+  byM.forEach(a=>{ const r=a.slice().sort((x,y)=>y.mom-x.mom); r.forEach((o,i)=>{ o.momRank=i/a.length; }); });
+  const RULES=[
+    ["Prezzo sopra SMA200",o=>o.px>o.s200],
+    ["Trend forte: sopra SMA200 e SMA50 > SMA200",o=>o.px>o.s200&&o.s50>o.s200],
+    ["SMA200 in salita e prezzo sopra",o=>o.px>o.s200&&o.s200>o.s200p],
+    ["Momentum 12-1 mesi: primo 30% dell'universo",o=>o.momRank<=0.3],
+    ["Momentum top 30% + sopra SMA200",o=>o.momRank<=0.3&&o.px>o.s200],
+    ["A meno del 10% dal massimo a 52 settimane",o=>o.nh>=-0.10],
+    ["Vicino ai massimi + trend forte",o=>o.nh>=-0.10&&o.px>o.s200&&o.s50>o.s200],
+    ["CONTROLLO: sotto la SMA200",o=>o.px<o.s200]
+  ];
+  const months=[...byM.keys()].sort((a,b)=>a-b), mid=months[Math.floor(months.length/2)];
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length, sd=a=>{ const m=mean(a); return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/Math.max(1,a.length-1)); };
+  const rows=RULES.map(([name,f])=>{
+    const ex21=[],ex63=[],e1=[],e2=[],nSel=[],hit=[],raw21=[];
+    months.forEach(m=>{ const a=byM.get(m); if(a.length<8) return; const u21=mean(a.map(o=>o.f21)), sel=a.filter(f); if(sel.length<3) return;
+      const e=mean(sel.map(o=>o.f21))-u21; ex21.push(e); (m<mid?e1:e2).push(e); nSel.push(sel.length); raw21.push(mean(sel.map(o=>o.f21)));
+      hit.push(sel.filter(o=>o.f21>u21).length/sel.length);
+      const a63=a.filter(o=>o.f63!=null), s63=sel.filter(o=>o.f63!=null); if(a63.length>=8&&s63.length>=3) ex63.push(mean(s63.map(o=>o.f63))-mean(a63.map(o=>o.f63))); });
+    const T=x=>x.length>2?mean(x)/(sd(x)/Math.sqrt(x.length)):null;
+    return {name,M:ex21.length,nSel:nSel.length?mean(nSel):0,ex21:ex21.length?mean(ex21)*100:null,t21:T(ex21),ex63:ex63.length?mean(ex63)*100:null,t63:T(ex63),hit:hit.length?mean(hit)*100:null,h1:e1.length?mean(e1)*100:null,h2:e2.length?mean(e2)*100:null};
+  });
+  const uAll=[]; months.forEach(m=>{ const a=byM.get(m); if(a.length>=8) uAll.push(mean(a.map(o=>o.f21))); });
+  const col=(v,g=0)=>v==null?"":`color:${v>g?"#00d4b8":"#ff6b6b"}`, f=(v,d=2,sf="")=>v==null?"—":(v>=0?"+":"")+v.toFixed(d)+sf;
+  let h=`<table style="font-size:11px;"><tr><th>Regola (solo dati passati)</th><th>Titoli selezionati (media/mese)</th><th>Rend. extra a 21 giorni vs media</th><th>t-stat</th><th>Rend. extra a 63 giorni</th><th>t-stat</th><th>% selezionati sopra la media</th><th>Extra 1ª metà / 2ª metà</th></tr>`;
+  rows.forEach(r=>{ const sig=r.t21!=null&&Math.abs(r.t21)>=2;
+    h+=`<tr><td${r.name.startsWith("CONTROLLO")?' style="color:var(--dim);"':""}>${r.name}</td><td>${r.nSel.toFixed(1)}</td><td style="${col(r.ex21)};font-weight:700;">${f(r.ex21,2,"%")}</td><td style="font-weight:${sig?700:400};">${f(r.t21,1)}</td><td style="${col(r.ex63)}">${f(r.ex63,2,"%")}</td><td>${f(r.t63,1)}</td><td>${r.hit==null?"—":r.hit.toFixed(0)+"%"}</td><td><span style="${col(r.h1)}">${f(r.h1,2,"%")}</span> / <span style="${col(r.h2)}">${f(r.h2,2,"%")}</span></td></tr>`; });
+  h+=`</table><div style="font-size:11px;color:var(--txt);margin-top:8px;line-height:1.6;">Titoli scaricati: <b>${ok}</b> · mesi analizzati: <b>${months.length}</b> · rendimento medio a 21 giorni di tutti i titoli: <b>${uAll.length?(mean(uAll)*100).toFixed(2):"—"}%</b>.<br><span style="color:var(--dim);">Come leggere: "rend. extra" è quanto i selezionati hanno fatto in più (o in meno) della media di tutti i titoli nei 21 o 63 giorni successivi. Un t-stat sopra 2 (o sotto -2) indica che la differenza difficilmente è casuale; tra -2 e 2 non si può distinguere dal caso. Conta che il segno sia lo stesso nelle due metà del periodo. La riga di controllo (sotto la SMA200) dovrebbe fare l'opposto delle regole di trend: se non lo fa, il risultato è sospetto. I mesi vicini si sovrappongono nei rendimenti a 63 giorni, quindi quel t-stat è gonfiato.</span></div>`;
+  wrap.innerHTML=h; st.textContent=`✅ Test completato su ${ok} titoli.`;
 };
 window.runBtSteps=function(){
   if(!STOCK){ el("btStatus").textContent="Analizza prima un titolo"; return; }
